@@ -11,7 +11,7 @@ namespace Shizhen
         sealed class Channel
         {
             public readonly int[] Data=new int[Capacity*2];
-            public long Next=-1;
+            public long Next=-1,High=-1;
             public AudioInput Input;
             public int Peak,Breaks;
         }
@@ -20,6 +20,7 @@ namespace Shizhen
         readonly Recording settings;
         long sent;
         public volatile Sound Lost;
+        public Sound Uncertain;
 
         public SoundMix(Action<byte[]> sink,Recording options=null) { send=sink; settings=options??new Recording(); }
 
@@ -32,18 +33,19 @@ namespace Shizhen
         {
             Sound sources=settings.Sources;
             LimitTestDevices(ref sources);
-            if ((sources&Sound.System)!=0) system.Input=new AudioInput(Sound.System);
-            if ((sources&Sound.Microphone)!=0) mic.Input=new AudioInput(Sound.Microphone);
+            if ((sources&Sound.System)!=0) system.Input=new AudioInput(Sound.System,settings.PlaybackId);
+            if ((sources&Sound.Microphone)!=0) mic.Input=new AudioInput(Sound.Microphone,settings.MicrophoneId);
             Poll(0,paused,true);
         }
 
-        public void Poll(long now,bool paused=false,bool starting=false)
+        public void Poll(long now,bool paused=false,bool starting=false,long anchor=0)
         {
-            Read(Sound.System,system,paused,now,starting);
-            Read(Sound.Microphone,mic,paused,now,starting);
+            if(!paused && anchor==0) anchor=System.Diagnostics.Stopwatch.GetTimestamp();
+            Read(Sound.System,system,paused,now,starting,anchor);
+            Read(Sound.Microphone,mic,paused,now,starting,anchor);
         }
 
-        void Read(Sound source,Channel track,bool paused,long now,bool starting)
+        void Read(Sound source,Channel track,bool paused,long now,bool starting,long anchor)
         {
             if(track.Input==null) return;
             try
@@ -52,13 +54,15 @@ namespace Shizhen
                 bool enabled=!paused && (settings.Audible&source)!=0;
                 if(!enabled || track.Breaks!=breaks)
                 {
+                    if(paused && anchor!=0 && track.Breaks==breaks && (settings.Audible&source)!=0)
+                        track.Input.Read(this,now,breaks,anchor,true);
                     track.Input.SetRunning(false,now);
                     Cut(source,now);
                     track.Breaks=breaks;
                 }
                 if(!enabled) return;
                 track.Input.SetRunning(true,now);
-                track.Input.Read(this,now,breaks);
+                track.Input.Read(this,now,breaks,anchor);
             }
             catch(Exception ex)
             {
@@ -74,13 +78,13 @@ namespace Shizhen
         {
             // Discard any packet tail timestamped beyond mute/pause, leaving earlier audio intact.
             var channel=Get(source);
-            long end=Math.Min(sent+Capacity,channel.Next);
+            long end=channel.High;
             for(long i=Math.Max(sent,now);i<end;i++)
             {
                 int at=(int)(i%Capacity)*2;
                 channel.Data[at]=channel.Data[at+1]=0;
             }
-            channel.Next=-1;
+            channel.Next=channel.High=-1;
         }
 
         internal void Put(Sound source,short[] data,int frames,long start,long since=0,bool gap=false,bool timestamp=true,int? breaks=null)
@@ -94,6 +98,7 @@ namespace Shizhen
             channel.Next=start+frames;
             long first=Math.Max(Math.Max(start,since),sent),last=Math.Min(start+frames,sent+Capacity);
             if(first>=last) return;
+            channel.High=Math.Max(channel.High,last);
             // Apply the gain on arrival. A later unmute must never revive buffered samples.
             int offset=(int)(first%Capacity)*2, size=(int)(last-first)*2, from=(int)(first-start)*2;
             for(int i=0;i<size;i++)

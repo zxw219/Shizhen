@@ -149,7 +149,7 @@ namespace Shizhen
         {
             dc.DrawImage(source, Bounds(source));
             foreach (Mark item in page.Items)
-                if (item.Tool==Tool.Mosaic) item.Pixelate(dc,source,page.Frame);
+                if (item.Tool==Tool.Mosaic) item.Pixelate(dc,source,page);
             page.DrawShade(dc);
             foreach (Mark item in page.Items)
                 if (item.Tool!=Tool.Cover && item.Tool!=Tool.Mosaic) item.Draw(dc);

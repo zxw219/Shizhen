@@ -10,13 +10,21 @@ using System.Windows.Shapes;
 
 namespace Shizhen
 {
-    internal enum Finish { Copy, Pin, Trace, Save, Compare }
+    internal enum Finish { Copy, Pin, Trace, Save, SaveCopy, Compare }
     internal sealed class Editor : Window
     {
         readonly Board board;
         readonly Mark[] initialMarks;
         public CaptureRecord Document(BitmapSource picture) { return new CaptureRecord(picture,board); }
-        bool Changed { get { return !board.Current.Items.SequenceEqual(initialMarks) || typing.Text.Length>0; } }
+        readonly bool generated;
+        internal bool Changed
+        {
+            get
+            {
+                return generated || (!board.Desktop && board.Current.Frame!=Photos.Bounds(board.Image)) ||
+                    !board.Current.Items.SequenceEqual(initialMarks) || typing.Text.Length>0;
+            }
+        }
         readonly Canvas chrome = new Canvas();
         readonly Border dock;
         readonly Border badge;
@@ -39,6 +47,7 @@ namespace Shizhen
         readonly StackPanel content = new StackPanel();
         readonly Dictionary<Tool, Button> buttons = new Dictionary<Tool, Button>();
         readonly TextBox typing = new TextBox();
+        readonly TextBlock typeWarning=Ui.Label("",12,Ui.Ink,true);
         readonly Rect desktop;
         public Rect LiveArea = Rect.Empty;
         public Recording MovieSettings;
@@ -54,13 +63,14 @@ namespace Shizhen
         public Action<BitmapSource, Finish, Rect> Output = delegate { };
         public Action<string> ColorCopied = delegate { };
 
-        public Editor(BitmapSource source, Rect screen, Job job = Job.Edit,Mark[] saved=null)
+        public Editor(BitmapSource source, Rect screen, Job job = Job.Edit,Mark[] saved=null,bool generated=false)
         {
             Title = "拾帧 · 编辑";
             FontFamily = Ui.Face;
             Background = Ui.Dark;
             desktop = screen;
             this.job = job;
+            this.generated=generated;
             bool overlay = !screen.IsEmpty;
             board = new Board(source, overlay);
             initialMarks=saved??new Mark[0];
@@ -130,7 +140,7 @@ namespace Shizhen
             }
             actions.Children.Add(Ui.Command("pin", overlay ? "贴图  Ctrl+T   ·   按 Alt 点击原位半透明贴图" : "贴到屏幕  Ctrl+T",
                 () => FinishImage(overlay && (Keyboard.Modifiers & ModifierKeys.Alt)!=0?Finish.Trace:Finish.Pin), "贴图"));
-            actions.Children.Add(Ui.Command("save", "保存 PNG  Ctrl+S", () => FinishImage(Finish.Save), "保存"));
+            actions.Children.Add(Ui.Command("save", "保存 PNG  Ctrl+S    保存并复制  Ctrl+Shift+S", SaveImage, "保存"));
             actions.Children.Add(Ui.Command("copy", "复制图片  Enter", () => FinishImage(Finish.Copy), "复制", null, Ui.Accent));
             actions.Children.Add(Ui.Command("close", "退出  Esc", Close));
             toolName.Margin=new Thickness(9,0,13,0);
@@ -219,6 +229,16 @@ namespace Shizhen
                 }
             };
             chrome.Children.Add(typing);
+            typeWarning.Background=Ui.Paint("#FFCB7F");
+            typeWarning.Padding=new Thickness(8,6,8,6);
+            typeWarning.Visibility=Visibility.Collapsed;
+            typeWarning.IsHitTestVisible=false;
+            chrome.Children.Add(typeWarning);
+            typing.TextChanged+=(s,e)=>typeWarning.Visibility=Visibility.Collapsed;
+            PreviewMouseDown+=(s,e)=>{
+                if(typing.Visibility!=Visibility.Visible || typing.IsMouseOver || StopTyping(true)) return;
+                typing.Focus(); e.Handled=true;
+            };
             typing.LostKeyboardFocus += (s, e) => StopTyping(true);
             board.TypeHere = BeginText;
             board.Picked = Pick;
@@ -229,8 +249,12 @@ namespace Shizhen
             PreviewKeyDown += OnKey;
             Closing += (s, e) => {
                 if (completed || !Changed) return;
-                if (MessageBox.Show(this, "退出会丢弃这次编辑。要继续吗？", "放弃编辑",
-                    MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) e.Cancel = true;
+                var choice=MessageBox.Show(this, (generated?"这张合成图还没有保存。":"本次编辑尚未保存。")+
+                    "\n要先保存 PNG 吗？\n选择“否”会丢弃本次结果，选择“取消”可继续编辑。", "保留本次结果",
+                    MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+                e.Cancel=choice!=MessageBoxResult.No;
+                // FinishImage may close this window, so wait for the closing event to unwind.
+                if(choice==MessageBoxResult.Yes) Dispatcher.BeginInvoke(new Action(()=>FinishImage(Finish.Save)));
             };
         }
 
@@ -292,18 +316,30 @@ namespace Shizhen
             typing.Focus(); typing.SelectAll();
         }
 
-        void StopTyping(bool commit)
+        bool StopTyping(bool commit,bool fit=false)
         {
-            if (typing.Visibility != Visibility.Visible) return;
+            if (typing.Visibility != Visibility.Visible) return true;
             string text = typing.Text;
-            typing.Visibility = Visibility.Collapsed;
-            typing.Text = "";
-            if (commit)
+            if (commit && !String.IsNullOrWhiteSpace(text))
             {
                 double width=board.Active>=0 ? board.Current.Items[board.Active].WrapWidth :
                     Math.Max(14+board.Weight*2,(typing.Width-20)/board.Scale);
-                board.EnterText(typingAt,text,width);
+                if(!board.EnterText(typingAt,text,width,fit))
+                {
+                    typeWarning.Text=fit?"选区太小，请缩短文字或按 Esc 取消":"文字放不下，按 Ctrl+Enter 适配或缩短文字";
+                    typeWarning.Visibility=Visibility.Visible;
+                    Measure(typeWarning);
+                    double y=Canvas.GetTop(typing)-typeWarning.DesiredSize.Height-3;
+                    if(y<0) y=Canvas.GetTop(typing)+typing.ActualHeight+3;
+                    Ui.Place(chrome,typeWarning,Layout.Clamp(Canvas.GetLeft(typing),0,ActualWidth-typeWarning.DesiredSize.Width),
+                        Layout.Clamp(y,0,ActualHeight-typeWarning.DesiredSize.Height));
+                    return false;
+                }
             }
+            typing.Visibility = Visibility.Collapsed;
+            typing.Text = "";
+            typeWarning.Visibility=Visibility.Collapsed;
+            return true;
         }
 
         internal string Sample(Point point, bool magnify)
@@ -416,7 +452,7 @@ namespace Shizhen
                     "V 选择和移动    Ctrl+D 复制标注    R 矩形    O 椭圆    A 箭头    S 直线    P 画笔    E 橡皮擦    H 高亮    J 聚光    N 序号    T 文字    B 马赛克    M 遮挡\n" +
                     "Shift 拖动  正方形、正圆或 45° 箭头    右键退回工具 / 重选    Q 裁剪    D 尺寸    Ctrl+A 全选    方向键微调    Ctrl+Z 撤销    Ctrl+Y 重做    Delete 删除    I 取色    Alt 放大镜\n" +
                     (board.Desktop?"L 长截图    G 录屏 / GIF    C 取当前位置颜色    Alt+R 上次区域    Alt+T 原位叠图\n":"Ctrl+1 原始像素    Ctrl+0 适合窗口    滚轮缩放    中键拖动或按住空格拖动\n") +
-                    "[ / ] 或 Ctrl+滚轮 调线宽    F 预览成图    Enter 复制    Ctrl+S 保存    Ctrl+T 贴图    点按空格 显隐工具栏    拖左侧六点移动    F1 收起帮助" :
+                    "[ / ] 或 Ctrl+滚轮 调线宽    F 预览成图    Enter 复制    Ctrl+S 保存    Ctrl+Shift+S 保存并复制    Ctrl+T 贴图    空格显隐工具栏    拖六点移动    F1 收起帮助" :
                     Instruction();
                 tip.MaxWidth = Math.Max(100, avail.Width);
                 Measure(tip);
@@ -503,7 +539,7 @@ namespace Shizhen
                 return;
             }
             if(!board.Ready || board.Busy) return;
-            StopTyping(true);
+            if(!StopTyping(true)) return;
             BitmapSource photo;
             try { photo=Photos.Flatten(board.Image,board.Current); }
             catch(Exception ex) { Local.Error(this,ex); return; }
@@ -517,7 +553,7 @@ namespace Shizhen
             var header=new DockPanel { Margin=new Thickness(12,9,12,9) };
             header.Children.Add(Ui.Command("previous","返回编辑  F / Esc",TogglePreview,"返回编辑",Ui.White,Ui.Paint("#3A4056")));
             var export=Ui.Row(Ui.Command("pin","将完整图片贴到屏幕  Ctrl+T",()=>FinishImage(Finish.Pin)),
-                Ui.Command("save","保存完整图片  Ctrl+S",()=>FinishImage(Finish.Save),"保存"),
+                Ui.Command("save","保存完整图片  Ctrl+S    保存并复制  Ctrl+Shift+S",SaveImage,"保存"),
                 Ui.Command("copy","复制完整图片  Ctrl+C / Enter",()=>FinishImage(Finish.Copy),"复制",Ui.White,Ui.Accent));
             DockPanel.SetDock(export,Dock.Right);
             header.Children.Add(export);
@@ -578,7 +614,7 @@ namespace Shizhen
         void PreviewKey(Key key,bool ctrl,KeyEventArgs e)
         {
             if (ctrl && key==Key.C || key==Key.Enter && !(Keyboard.FocusedElement is Button)) FinishImage(Finish.Copy);
-            else if(ctrl && key==Key.S) { if(!e.IsRepeat) FinishImage(Finish.Save); }
+            else if(ctrl && key==Key.S) { if(!e.IsRepeat) SaveImage(); }
             else if(ctrl && key==Key.T) FinishImage(Finish.Pin);
             else if(ctrl && (key==Key.D1 || key==Key.NumPad1)) Preview.ActualPixels();
             else if(ctrl && (key==Key.D0 || key==Key.NumPad0)) Preview.Reset();
@@ -591,7 +627,7 @@ namespace Shizhen
         void StartLive(bool movie)
         {
             if (!board.Desktop || !board.Ready || board.Busy) return;
-            StopTyping(true);
+            if(!StopTyping(true)) return;
             if (!movie && board.Current.Items.Count>0)
             {
                 MessageBox.Show(this,"长截图会重新获取屏幕，已画的标注和遮挡无法跟随滚动。请先保存或撤销标注。","保留当前编辑");
@@ -604,31 +640,45 @@ namespace Shizhen
             }
             if (movie)
             {
-                if (Movie.FindTool()==null)
+                try
                 {
-                    MessageBox.Show(this,"此功能需要可从 PATH 调用的 FFmpeg。其他功能不依赖 FFmpeg。","未安装编码工具");
-                    return;
+                    var codecs=EncoderInfo.Get();
+                    if(!codecs.Mp4 && !codecs.Gif) codecs.Check(false,false);
+                    var dialog=new RecordDialog(area,AudioInput.Devices(Sound.System),AudioInput.Devices(Sound.Microphone),
+                        codecs,new Recording(board.Current)) { Owner=this };
+                    if (dialog.ShowDialog()!=true) return;
+                    MovieSettings=dialog.Settings;
                 }
-                Recording options;
-                try { options=new Recording(board.Current); }
-                catch(ArgumentException ex) { Local.Error(this,ex); return; }
-                var dialog=new RecordDialog(area,AudioInput.Available(Sound.System),AudioInput.Available(Sound.Microphone),options) { Owner=this };
-                if (dialog.ShowDialog()!=true) return;
-                MovieSettings=dialog.Settings;
+                catch(Exception ex) { Local.Error(this,ex); return; }
             }
             area.Offset(desktop.X,desktop.Y);
             LiveArea=area; completed=true; Close();
         }
 
+        void SaveImage()
+        {
+            FinishImage((Keyboard.Modifiers&ModifierKeys.Shift)!=0?Finish.SaveCopy:Finish.Save);
+        }
+
         void FinishImage(Finish mode)
         {
             if (!board.Ready || board.Busy || completed) return;
-            StopTyping(true);
+            if(!StopTyping(true)) return;
             try
             {
                 BitmapSource image = Preview==null?Photos.Flatten(board.Image,board.Current):Preview.Output();
                 if (mode == Finish.Copy) Local.Copy(image);
-                if (mode == Finish.Save && !Local.Save(this,image)) return;
+                if ((mode==Finish.Save || mode==Finish.SaveCopy) && !Local.Save(this,image)) return;
+                if(mode==Finish.SaveCopy)
+                {
+                    try { Local.Copy(image); }
+                    catch(Exception ex)
+                    {
+                        mode=Finish.Save;
+                        MessageBox.Show(this,"PNG 已保存，但未能复制。\n"+ex.Message,"剪贴板不可用",
+                            MessageBoxButton.OK,MessageBoxImage.Warning);
+                    }
+                }
                 Rect screen = board.Current.Frame;
                 if (board.Desktop) screen.Offset(desktop.X,desktop.Y);
                 else screen = Rect.Empty;
@@ -643,11 +693,12 @@ namespace Shizhen
             var key = e.Key;
             bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
             if (Preview!=null) { PreviewKey(key,ctrl,e); return; }
-            if (typing.IsKeyboardFocusWithin)
+            if (typing.Visibility==Visibility.Visible)
             {
                 if (key == Key.Escape || key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
                 {
-                    e.Handled = true; StopTyping(key == Key.Enter); board.Focus();
+                    e.Handled = true;
+                    if(StopTyping(key==Key.Enter,ctrl)) board.Focus(); else typing.Focus();
                 }
                 return;
             }
@@ -685,7 +736,7 @@ namespace Shizhen
                     case Key.Down: board.Edge(Grip.South,expand); break;
                     case Key.D: board.Duplicate(); break;
                     case Key.C: FinishImage(Finish.Copy); break;
-                    case Key.S: FinishImage(Finish.Save); break;
+                    case Key.S: if(!e.IsRepeat) SaveImage(); break;
                     case Key.T: FinishImage(Finish.Pin); break;
                     case Key.Z: board.Rewind((Keyboard.Modifiers & ModifierKeys.Shift) != 0); break;
                     case Key.Y: board.Rewind(true); break;

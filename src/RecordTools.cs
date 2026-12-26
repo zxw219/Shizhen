@@ -12,7 +12,12 @@ namespace Shizhen
     {
         readonly Dictionary<Tool,Button> pens=new Dictionary<Tool,Button>();
         readonly Button undo,redo,clear,applyText;
+        readonly StackPanel drawing=Ui.Row(), shapes=Ui.Row(), edits=Ui.Row(), style=Ui.Row();
+        readonly FrameworkElement groupRule=Ui.Rule(), styleRule=Ui.Rule();
+        readonly StackPanel entry=Ui.Row(), hints=Ui.Row();
         readonly TextBlock textHint=Ui.Label("",12,Ui.Quiet);
+        internal readonly Button FitText;
+        Point placement;
         Mark revision;
         internal bool Revising { get { return revision!=null; } }
         readonly Board board;
@@ -52,7 +57,7 @@ namespace Shizhen
                 Actions.Children.Add(Ui.Rule());
             }
             var cursor=new CheckBox { Content="指针",IsChecked=Pointer,Foreground=Ui.White,FontFamily=Ui.Face,
-                VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(7,0,8,0),
+                Height=32,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5,0,5,0),
                 ToolTip="切换指针显示" };
             var halo=Ui.Command("halo","切换录制画面中的指针光圈",()=>Halo=!Halo);
             halo.IsEnabled=Pointer;
@@ -63,6 +68,7 @@ namespace Shizhen
             Toggle=Ui.Command("pen","画笔标注  P    ·    右键或 Esc 返回操作",()=>SetPainting(!Painting),"画笔");
             Actions.Children.Add(Toggle);
             Actions.Children.Add(Ui.Rule());
+            Actions.HorizontalAlignment=HorizontalAlignment.Center;
 
             Palette.Visibility=Visibility.Collapsed;
             Palette.HorizontalAlignment=HorizontalAlignment.Center;
@@ -73,22 +79,31 @@ namespace Shizhen
             Pen(Tool.Spotlight,"聚光  J    框选一处或多处重点");
             Pen(Tool.Text,"文字  T    输入后单击画面放置");
             Pen(Tool.Eraser,"橡皮擦  E    拖动擦除标注");
-            Palette.Children.Add(Ui.Rule());
-            Ui.PaletteRow(board,Palette,true);
-            Palette.Children.Add(Ui.Rule());
+            Ui.PaletteRow(board,style,true);
             undo=Ui.Command("undo","撤销  Ctrl+Z",()=>board.Rewind(false));
             redo=Ui.Command("redo","重做  Ctrl+Y",()=>board.Rewind(true));
             clear=Ui.Command("trash","清空笔迹  可撤销",()=>{ if(board.Active>=0) board.Remove(); else board.ClearMarks(); });
-            Palette.Children.Add(undo); Palette.Children.Add(redo); Palette.Children.Add(clear);
+            edits.Children.Add(undo); edits.Children.Add(redo); edits.Children.Add(clear);
+            drawing.Children.Add(shapes); drawing.Children.Add(groupRule); drawing.Children.Add(edits);
+            Palette.Children.Add(drawing); Palette.Children.Add(styleRule); Palette.Children.Add(style);
+            foreach(var row in new[]{shapes,edits,drawing,style,entry,hints})
+                row.HorizontalAlignment=HorizontalAlignment.Center;
+            style.Height=38;
             TextRow.HorizontalAlignment=HorizontalAlignment.Center;
             TextRow.Height=45; TextRow.Visibility=Visibility.Collapsed;
             AutomationProperties.SetName(Note,"要标注的文字");
-            TextRow.Children.Add(Ui.Label("标注文字    ",13,Ui.White,true));
-            TextRow.Children.Add(Note);
-            TextRow.Children.Add(textHint);
+            entry.Children.Add(Ui.Label("标注文字    ",13,Ui.White,true));
+            entry.Children.Add(Note);
+            hints.Children.Add(textHint);
             applyText=Ui.Command("accept","确认修改文字  Enter",UpdateText,"应用",Ui.White,Ui.Accent);
             applyText.Visibility=Visibility.Collapsed;
-            TextRow.Children.Add(applyText);
+            hints.Children.Add(applyText);
+            FitText=Ui.Command("fit","按录制区域调整换行和字号",()=>PutText(true),"适配文字",Ui.White,Ui.Accent);
+            FitText.Visibility=Visibility.Collapsed;
+            hints.Children.Add(FitText);
+            TextRow.Children.Add(entry);
+            TextRow.Children.Add(hints);
+            Note.TextChanged+=(s,e)=>ResetHint();
             board.TypeHere=(point,previous)=>{
                 if(!String.IsNullOrEmpty(previous))
                 {
@@ -103,18 +118,56 @@ namespace Shizhen
                     if(Note.IsVisible) Note.Focus();
                     return;
                 }
-                board.EnterText(point,Note.Text.Trim(),480);
-                Note.Clear();
-                board.Use(Tool.Pen);
+                placement=point;
+                PutText(false);
             };
             board.Changed+=Refresh;
             Refresh();
         }
 
-        internal void UpdateText()
+        internal void Reflow(double width,bool split)
         {
-            if(!Revising || board.Busy || String.IsNullOrWhiteSpace(Note.Text)) return;
-            board.EnterText(revision.Points[0],Note.Text,revision.WrapWidth);
+            Actions.Height=split?44:38;
+            foreach(UIElement child in Actions.Children)
+                if(child is Border) child.Visibility=split?Visibility.Collapsed:Visibility.Visible;
+            Toggle.Padding=new Thickness(width<400?4:11,0,width<400?4:11,0);
+            bool stackInputs=width<580 && Mixer.Children.Count>1;
+            Mixer.Orientation=stackInputs?Orientation.Vertical:Orientation.Horizontal;
+            if(Mixer.Children.Count>1) Mixer.Children[1].Visibility=stackInputs?Visibility.Collapsed:Visibility.Visible;
+            Palette.Orientation=width<854?Orientation.Vertical:Orientation.Horizontal;
+            styleRule.Visibility=width<854?Visibility.Collapsed:Visibility.Visible;
+            drawing.Orientation=width<480?Orientation.Vertical:Orientation.Horizontal;
+            groupRule.Visibility=width<480?Visibility.Collapsed:Visibility.Visible;
+            bool stackText=width<780;
+            TextRow.Orientation=stackText?Orientation.Vertical:Orientation.Horizontal;
+            TextRow.Height=stackText?82:45;
+            entry.Height=hints.Height=stackText?40:45;
+            Note.Width=Math.Min(360,width-90);
+        }
+
+        internal void UpdateText() { if(Revising) PutText(false); }
+
+        void PutText(bool fit)
+        {
+            if(board.Busy || String.IsNullOrWhiteSpace(Note.Text)) return;
+            bool revise=Revising;
+            if(!board.EnterText(revise?revision.Points[0]:placement,revise?Note.Text:Note.Text.Trim(),
+                revise?revision.WrapWidth:480,fit))
+            {
+                textHint.Text=fit?"    请缩短文字或分段    ":"    放不下，请适配或分段    ";
+                textHint.Foreground=Ui.Paint("#FFCB7F");
+                FitText.Visibility=fit?Visibility.Collapsed:Visibility.Visible;
+                return;
+            }
+            Note.Clear();
+            if(!revise) board.Use(Tool.Pen);
+        }
+
+        void ResetHint()
+        {
+            FitText.Visibility=Visibility.Collapsed;
+            textHint.Foreground=Ui.Quiet;
+            textHint.Text=Revising?"    Enter 应用  ·  Esc 取消    ":"    输入后单击画面放置  ·  Esc 取消";
         }
 
         internal void ShowMixer(bool value)
@@ -175,7 +228,7 @@ namespace Shizhen
             var button=Ui.Command(mode.ToString().ToLowerInvariant(),title,()=>Choose(mode));
             button.Width=30;
             pens.Add(mode,button);
-            Palette.Children.Add(button);
+            shapes.Children.Add(button);
         }
 
         void Choose(Tool mode)
@@ -196,7 +249,7 @@ namespace Shizhen
             {
                 TextRow.Visibility=text?Visibility.Visible:Visibility.Collapsed;
                 applyText.Visibility=Revising?Visibility.Visible:Visibility.Collapsed;
-                textHint.Text=Revising?"    Enter 应用  ·  Esc 取消    ":"    输入后单击画面放置  ·  Esc 取消";
+                ResetHint();
                 expand();
             }
             undo.IsEnabled=board.CanUndo; redo.IsEnabled=board.CanRedo; clear.IsEnabled=board.Current.Items.Count>0;

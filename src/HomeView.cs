@@ -66,6 +66,9 @@ namespace Shizhen
             };
             var top = new DockPanel { Background = Ui.White, Margin = new Thickness(23,8,12,7) };
             var controls = Ui.Row(
+                Ui.Command("play","回放并裁剪最近的 MP4，按住 Shift 选择其他视频",ReviewMovie,"回放裁剪",Ui.Ink),
+                Ui.Command("undo","选择未完成的 MP4，另存可读取的片段",RecoverMovie,"恢复录屏",Ui.Ink),
+                Separator(),
                 Ui.Command("key","快捷键和隐私设置  F1", Preferences,"快捷键",Ui.Ink),
                 Separator(),
                 Ui.Command("minus","收起到系统托盘",Hide, "", Ui.Muted),

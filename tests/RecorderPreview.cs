@@ -47,13 +47,20 @@ namespace Shizhen
         static void PreviewRecorder()
         {
             Photos.Save(Photos.Flatten(Scenery.Landscape(false),Demonstration(118)),Path.Combine(Out,"spotlight.png"));
-            var setup=new RecordDialog(new Rect(0,0,1920,1080),true,true);
+            var setup=new RecordDialog(new Rect(0,0,1920,1080),speakers,inputs,features);
             setup.SetDestination(@"D:\视频\拾帧录制 2026-12-24 153000.mp4");
-            Preview(new Border {Background=Ui.White,Child=Detach(setup)},"record-setup",524,440);
-            var masked=new RecordDialog(new Rect(0,0,320,180),true,true,new Recording(PreparedInk()));
+            Preview(new Border {Background=Ui.White,Child=Detach(setup)},"record-setup",524,486);
+            var masked=new RecordDialog(new Rect(0,0,320,180),speakers,inputs,features,new Recording(PreparedInk()));
+            masked.mic.IsChecked=true;
             masked.SetDestination(@"D:\视频\拾帧录制 2026-12-26 153000.mp4");
-            Preview(new Border {Background=Ui.White,Child=Detach(masked)},"record-protected",524,492);
+            Preview(new Border {Background=Ui.White,Child=Detach(masked)},"record-protected",524,542);
             masked.Close();
+            var nvenc=new EncoderInfo("fixture"," V....D gif\n V..... libx264\n V....D h264_nvenc\n A....D aac","Muxer mp4");
+            var big=new RecordDialog(new Rect(0,0,3840,2160),speakers,inputs,nvenc);
+            big.rate.SelectedItem=60;
+            big.SetDestination(@"D:\视频\拾帧录制 2026-12-26 153000.mp4");
+            Preview(new Border {Background=Ui.White,Child=Detach(big)},"record-fast",524,492);
+            big.Close();
             var strip=new CaptureStrip(new Rect(0,0,1200,720),new Recording { Path="preview.mp4",Sources=Sound.System|Sound.Microphone, Rate=30 });
             strip.tools.Toggle.IsEnabled=strip.tools.MixButton.IsEnabled=true;
             strip.UpdateStatus();
@@ -102,13 +109,69 @@ namespace Shizhen
             bar.Height=strip.Height;
             Preview(surface,"record-edit",1200,720);
             board.Use(Tool.Pen); strip.tools.ShowMixer(true);
-            bar.Width=580;
-            Preview(surface,"record-compact",920,550);
+            foreach(int width in new[]{860,818,800,740,640,580,540,480,420,380,360})
+            {
+                board.Use(Tool.Text);
+                strip.FitStrip(width);
+                bar.Width=width;
+                bar.Height=strip.Height;
+                if(width==580 || width==360)
+                    Preview(surface,width==580?"record-compact":"record-narrow",920,550);
+                else
+                {
+                    surface.Measure(new Size(920,550));
+                    surface.Arrange(new Rect(0,0,920,550));
+                    surface.UpdateLayout();
+                }
+                CheckStrip(bar,width);
+            }
             strip.Close(); setup.Close();
             var home=new Home(true);
             home.SavedMovie(@"D:\视频\拾帧录制.mp4");
             Preview((FrameworkElement)home.Content,"saved-movie",760,555);
             home.Close();
+            var playback=new Playback(@"D:\视频\拾帧录制.mp4",24);
+            playback.Ready(6.5,true);
+            playback.Stage.Children.Add(new Image {Source=Photos.Flatten(Scenery.Landscape(false),Demonstration(99))});
+            playback.Seek.Value=1.25; playback.Mark(true);
+            playback.Seek.Value=.5; playback.Mark(false);
+            Check(playback.Start==1.25 && playback.End==6.5,"invalid end keeps the last valid cut");
+            playback.Seek.Value=5.75; playback.Mark(false);
+            playback.Seek.Value=4.12;
+            Check(playback.Start==1.25 && playback.End==5.75,"seeking does not move cut points");
+            var preview=Detach(playback);
+            Preview(preview,"record-review",884,640);
+            Preview(preview,"record-review-small",644,422);
+            playback.MoveHandle(true,99);
+            Check(Math.Abs(playback.End-playback.Start-.1)<.0001,"trim handles cannot cross each other");
+            playback.MoveHandle(true,-300); playback.MoveHandle(false,300);
+            Check(playback.Start==0 && playback.End==6.5,"trim handles stay inside the movie");
+            playback.Close();
+        }
+
+        static void CheckStrip(FrameworkElement bar,int width)
+        {
+            var seen=new System.Collections.Generic.List<Rect>();
+            Action<DependencyObject> inspect=null;
+            inspect=node=>{
+                var view=node as FrameworkElement;
+                if(view!=null && view.Visibility!=Visibility.Visible) return;
+                if(node is Button || node is CheckBox || node is Slider || node is TextBox)
+                {
+                    var box=view.TransformToAncestor(bar).TransformBounds(new Rect(view.RenderSize));
+                    string name=System.Windows.Automation.AutomationProperties.GetName(view)+" at "+width+" "+box;
+                    Check(box.Width>=27.99 && box.Height>=27.99,"usable recording target "+name);
+                    Check(box.Left>=-.01 && box.Top>=-.01 && box.Right<=width+.01 && box.Bottom<=bar.Height+.01,
+                        "inside recording bar "+name);
+                    box.Inflate(-.1,-.1);
+                    Check(!seen.Exists(other=>other.IntersectsWith(box)),"separate controls "+name);
+                    seen.Add(box);
+                    return;
+                }
+                for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++) inspect(VisualTreeHelper.GetChild(node,i));
+            };
+            inspect(bar);
+            Check(seen.Count>=35,"all recording controls present "+width+" count "+seen.Count);
         }
 
         static void RecorderDemo()

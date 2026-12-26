@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -11,13 +12,14 @@ namespace Shizhen
     // If more than one shift fits, keep the last verified frame.
     internal sealed class LongShot
     {
-        const int Bands=8;
+        // Keep the right (or bottom) scrollbar strip separate from the eight main bands.
+        const int Bands=9;
         int breadth,length,stride;
         public bool Across { get; private set; }
         public bool CanSwitch { get { return Count==1 && breadth>=96; } }
         readonly List<byte[]> strips=new List<byte[]>();
         byte[] last,previous;
-        uint[] signatures,scratch;
+        ulong[] signatures,scratch;
         int keptStart,previousStart,previousRows;
         public bool CanUndo { get { return previous!=null; } }
         public int Extent {get; private set;}
@@ -48,7 +50,7 @@ namespace Shizhen
         {
             stride=breadth*4;
             Extent=length;
-            signatures=new uint[length*Bands]; scratch=new uint[signatures.Length];
+            signatures=new ulong[length*(Bands+1)]; scratch=new ulong[signatures.Length];
             Signatures(last,signatures);
         }
 
@@ -64,37 +66,44 @@ namespace Shizhen
 
         // Compare narrow bands independently so a blinking caret or scrollbar cannot
         // invalidate the entire row. Ignore the unused alpha byte of a BGR surface.
-        void Signatures(byte[] data,uint[] rows)
+        void Signatures(byte[] data,ulong[] rows)
         {
-            int margin=Math.Max(2,breadth/32), step=Math.Max(1,(breadth+191)/192);
+            int edge=Math.Min(20,breadth/32);
             int rowStep=Across?4:stride, pixelStep=Across?length*4:4;
-            for(int band=0;band<Bands;band++)
+            const ulong seed=14695981039346656037UL,prime=1099511628211UL;
+            for(int y=0;y<length;y++)
             {
-                int left=margin+(breadth-margin*2)*band/Bands;
-                int right=margin+(breadth-margin*2)*(band+1)/Bands;
-                for(int y=0;y<length;y++)
+                ulong whole=seed;
+                int p=y*rowStep;
+                for(int band=0;band<Bands;band++)
                 {
-                    uint line=17;
-                    for(int p=y*rowStep+left*pixelStep,end=y*rowStep+right*pixelStep;p<end;p+=step*pixelStep)
-                        line=unchecked(line*31+(uint)(data[p]+(data[p+1]<<8)+(data[p+2]<<16)));
+                    // Include every pixel. A single narrow column may contain the unique row number.
+                    ulong line=seed;
+                    int right=band==Bands-1?breadth:(breadth-edge)*(band+1)/(Bands-1);
+                    int end=y*rowStep+right*pixelStep;
+                    for(;p<end;p+=pixelStep)
+                        line=unchecked((line^(uint)(data[p]+(data[p+1]<<8)+(data[p+2]<<16)))*prime);
                     rows[band*length+y]=line;
+                    if(band!=Bands-1) whole=unchecked((whole^line)*prime);
                 }
+                rows[Bands*length+y]=whole;
             }
         }
 
         // Only distinct row transitions vote. Repeated lines, fixed navigation and
         // large uniform backgrounds give no evidence for a direction or distance.
-        int FindShift()
+        int FindShift(bool whole)
         {
             int limit=length-Math.Max(24,length/5);
             var votes=new int[limit*2+1];
-            var positions=new Dictionary<uint,int>(length);
-            for(int offset=0;offset<signatures.Length;offset+=length)
+            var positions=new Dictionary<ulong,int>(length);
+            int end=whole?signatures.Length:Bands*length;
+            for(int offset=whole?Bands*length:0;offset<end;offset+=length)
             {
                 positions.Clear();
                 for(int i=offset+1;i<offset+length;i++)
                 {
-                    uint s=signatures[i];
+                    ulong s=signatures[i];
                     if(s==signatures[i-1]) continue;
                     positions[s]=positions.ContainsKey(s)?-1:i;
                 }
@@ -112,7 +121,22 @@ namespace Shizhen
                 if(votes[i]>votes[best]) { runner=votes[best]; best=i; }
                 else runner=Math.Max(runner,votes[i]);
             }
-            return votes[best]<8 || votes[best]*3<=runner*4 ? 0 : best-limit;
+            if(votes[best]<8 || votes[best]*3<=runner*4) return 0;
+            int jump=best-limit;
+            if(whole)
+            {
+                // A single moving sidebar over blank space can vote for an unrelated offset.
+                int rows=length-Math.Abs(jump),matches=0,changed=0;
+                int old=Bands*length+Math.Max(0,jump),next=Bands*length+Math.Max(0,-jump);
+                for(int i=0;i<rows;i++)
+                {
+                    if(signatures[old+i]==scratch[old+i] || signatures[next+i]==scratch[next+i]) continue;
+                    changed++;
+                    if(signatures[old+i]==scratch[next+i]) matches++;
+                }
+                if(matches<8 || matches*4<changed*3) return 0;
+            }
+            return jump;
         }
 
         int FindSeam(int jump)
@@ -120,6 +144,8 @@ namespace Shizhen
             int overlap=length-jump;
             int good=0,active=0,most=0,first=overlap,lastMatch=0;
             var errors=new int[overlap];
+            var prefix=new int[length+jump];
+            bool unique=false,repeat=false;
             for(int band=0;band<Bands;band++)
             {
                 int offset=band*length,found=0,compared=0,start=overlap,end=0;
@@ -132,16 +158,34 @@ namespace Shizhen
                     if(signatures[a]!=scratch[b]) continue;
                     start=Math.Min(start,y); end=y; found++;
                 }
-                // A busy sidebar should not outweigh six bands of sparse text.
+                // A busy sidebar should not outweigh several bands of sparse text.
                 if(compared<3) continue;
                 active++;
+                // A matching grid with different row labels has a few matching
+                // transitions. A completely independent sidebar typically has none.
+                if(band!=Bands-1 && found>=3 && found*2<compared) return -1;
                 if(found<3 || found*4<compared*3) continue;
+                // A fixed header or an unrelated sidebar can break an otherwise exact
+                // repeat. Check the moving bands individually for a unique alignment.
+                if(!unique && found>=6)
+                {
+                    int lo=offset,hi=offset+length;
+                    while(lo<hi && signatures[lo]==scratch[lo]) lo++;
+                    while(hi>lo && signatures[hi-1]==scratch[hi-1]) hi--;
+                    int i=lo;
+                    while(i+jump<hi && signatures[i+jump]==scratch[i]) i++;
+                    if(i>lo && i+jump==hi)
+                    {
+                        if(Ambiguous(lo,hi-lo,jump,prefix)) repeat=true;
+                        else unique=true;
+                    }
+                }
                 good++; most=Math.Max(most,found);
                 first=Math.Min(first,start); lastMatch=Math.Max(lastMatch,end);
                 for(int y=1;y<overlap;y++)
                     if(signatures[offset+y+jump]!=scratch[offset+y]) errors[y]++;
             }
-            if(good<2 || good*3<active*2 || most<6 || lastMatch-first<Math.Min(20,overlap/4)) return -1;
+            if((repeat && !unique) || good<2 || good*3<active*2 || most<6 || lastMatch-first<Math.Min(20,overlap/4)) return -1;
 
             // Prefer an exact join near the middle of the moving content. Never
             // trim material already committed by the previous join.
@@ -156,6 +200,26 @@ namespace Shizhen
             return best;
         }
 
+        // Detect a second alignment in either direction. A significant matching
+        // prefix and suffix of the proposed result means we cannot count the repeats.
+        bool Ambiguous(int start,int count,int jump,int[] prefix)
+        {
+            int match=0;
+            for(int i=1;i<count+jump;i++)
+            {
+                ulong row=i<count?signatures[start+i]:scratch[start+i-jump];
+                while(match>0 && row!=signatures[start+match]) match=prefix[match-1];
+                if(row==signatures[start+match]) match++;
+                if(match==count) return true;
+                prefix[i]=match;
+            }
+            if(match<12) return false;
+            int transitions=0;
+            for(int i=1;i<match;i++)
+                if(signatures[start+i-1]!=signatures[start+i] && ++transitions>=6) return true;
+            return false;
+        }
+
         public Joined Append(BitmapSource input) { return Append(Pixels(input)); }
 
         // The live grabber reuses its byte buffer. Copy only when a join succeeds.
@@ -164,7 +228,8 @@ namespace Shizhen
             if(current.Length!=last.Length) throw new ArgumentException("采样尺寸发生了变化。");
             Signatures(current,scratch);
             if(signatures.SequenceEqual(scratch)) return Joined.Still;
-            int jump=FindShift();
+            int jump=FindShift(true);
+            if(jump==0) jump=FindShift(false);
             if(jump==0) return Joined.Uncertain;
             if(jump<0) return Joined.Backward;
             int seam=FindSeam(jump);
@@ -200,17 +265,29 @@ namespace Shizhen
                 Buffer.BlockCopy(source,y*from+start*4,target,y*to+offset*4,count*4);
         }
 
+        internal Size OutputSize { get { return Across?new Size(Extent,breadth):new Size(breadth,Extent); } }
+
+        internal Rect DetailBounds(int maxWidth,int maxHeight,Point? focus)
+        {
+            var size=OutputSize;
+            int w=Math.Min(maxWidth,(int)size.Width),h=Math.Min(maxHeight,(int)size.Height);
+            int seam=Count==1?Extent/2:Extent-length+keptStart;
+            var center=focus??(Across?new Point(seam,breadth/2):new Point(breadth/2,seam));
+            return new Rect(Layout.Clamp((int)center.X-w/2,0,size.Width-w),
+                Layout.Clamp((int)center.Y-h/2,0,size.Height-h),w,h);
+        }
+
         // Sample directly from confirmed strips. Refreshing a preview never builds a full-size copy.
-        public BitmapSource Preview(int maxWidth,int maxHeight,bool detail)
+        public BitmapSource Preview(int maxWidth,int maxHeight,bool detail,Point? focus=null)
         {
             if(maxWidth<1 || maxHeight<1) throw new ArgumentOutOfRangeException();
             int maxAlong=Across?maxWidth:maxHeight,maxAcross=Across?maxHeight:maxWidth;
             double scale=detail?1:Math.Min(1,Math.Min((double)maxAlong/Extent,(double)maxAcross/breadth));
             int depth=Math.Min(maxAlong,Math.Max(1,(int)Math.Round(Extent*scale)));
             int span=Math.Min(maxAcross,Math.Max(1,(int)Math.Round(breadth*scale)));
-            int seam=Count==1?Extent/2:Extent-length+keptStart;
-            int start=detail?Math.Min(Extent-depth,Math.Max(0,seam-depth/2)):0;
-            int side=detail?(breadth-span)/2:0;
+            var box=detail?DetailBounds(maxWidth,maxHeight,focus):new Rect();
+            int start=(int)(Across?box.X:box.Y);
+            int side=(int)(Across?box.Y:box.X);
             var pixels=new int[span*depth];
             int strip=0,consumed=0;
             for(int y=0;y<depth;y++)

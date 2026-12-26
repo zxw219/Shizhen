@@ -36,7 +36,8 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $dist 'docs') -Force | Out-Null
     $common = @{'LICENSE'='LICENSE';'Guide.html'='Guide.html'}
     foreach ($image in @('home','gallery','editor','compare','montage','settings','record-setup','recording','day','dusk','marked','changes',
-        'pin','spotlight','check-ready','check-mosaic','compare-areas','compare-detail','record-mixer','record-text','record-edit','record-protected','gallery-select','scroll-example','scroll-preview','scroll-right','scroll-bar')) {
+        'pin','spotlight','check-ready','check-mosaic','compare-areas','compare-detail','record-mixer','record-text','record-edit','record-protected',
+        'record-fast','record-review','record-narrow','record-compact','gallery-select','scroll-example','scroll-preview','scroll-inspect','scroll-right','scroll-bar','order-join')) {
         $name = "docs\$image.png"
         Copy-Item -LiteralPath "build\review\$image.png" -Destination $name -Force
         $common[$name]=$name

@@ -8,7 +8,7 @@ using System.Runtime.Versioning;
 [assembly: AssemblyProduct("拾帧 Shizhen")]
 [assembly: AssemblyCopyright("© 2026 Shizhen contributors · MIT")]
 [assembly: AssemblyDescription("本地截图、标注、对比和有声录屏")]
-[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace Shizhen

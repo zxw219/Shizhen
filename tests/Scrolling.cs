@@ -59,6 +59,15 @@ namespace Shizhen
             var original=ReadPixels(final);
             var full=shot.Preview(final.PixelWidth,final.PixelHeight,true);
             Check(System.Linq.Enumerable.SequenceEqual(ReadPixels(full),original),"detail uses the exact confirmed strips");
+            foreach(var at in new[]{new Point(-1,-1),new Point(400,0),new Point(0,400),new Point(160,257),new Point(9999,9999)})
+            {
+                var box=shot.DetailBounds(121,91,at);
+                var detail=shot.Preview(121,91,true,at);
+                var region=new Int32Rect((int)box.Left,(int)box.Top,(int)box.Width,(int)box.Height);
+                var actual=new CroppedBitmap(final,region);
+                Check(System.Linq.Enumerable.SequenceEqual(ReadPixels(detail),ReadPixels(actual)),
+                    "arbitrary zoom follows saved pixels "+shot.Across+" / "+at);
+            }
             var small=shot.Preview(103,92,false);
             var sampled=ReadPixels(small);
             Check(small.PixelWidth<=103 && small.PixelHeight<=92,"bounded long screenshot overview");
@@ -214,12 +223,24 @@ namespace Shizhen
             controller.inspect.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             foreach(int pos in new[]{72,198,341,469,561,630,740}) controller.AppendScroll(ReadPixels(page(pos,540)));
             Check(controller.Height==270 && controller.undoScroll.IsEnabled,"inline preview stays open over successful joins");
-            Preview(new Border {Background=Ui.Dark,Child=Detach(controller)},"scroll-preview",670,270);
+            var host=new Border {Background=Ui.Dark,Child=Detach(controller)};
+            Preview(host,"scroll-preview",670,270);
+            controller.ShowDetail(new Point(0,520));
+            Preview(host,"scroll-inspect",670,270);
+            controller.ShowDetail(null);
             controller.undoScroll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             controller.inspect.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(controller.Height==56 && !controller.undoScroll.IsEnabled,"preview collapses after undo");
             controller.Finish();
             Check(controller.Result.PixelHeight==1170,"preview cannot change the confirmed scroll result");
+            var uncertain=new CaptureStrip(new Rect(0,0,width,540),null);
+            uncertain.BeginScroll(page(0,540));
+            uncertain.AppendScroll(ReadPixels(page(120,540)));
+            uncertain.AppendScroll(ReadPixels(Single(Colors.LightBlue,width,540)));
+            uncertain.Finish();
+            Check(uncertain.Result==null,"unmatched tail must be acknowledged before finishing");
+            uncertain.Finish();
+            Check(uncertain.Result!=null && uncertain.Result.PixelHeight==660,"explicit finish keeps only confirmed pixels");
             var expected=ReadPixels(page(0,total));
             foreach(var series in new[]{new[]{72,198,341,469,561,630,740},new[]{140,291,478,610,740}})
             {
@@ -236,9 +257,116 @@ namespace Shizhen
             }
         }
 
+        static void TestGradientRows()
+        {
+            const int width=192,height=2160,shift=160;
+            byte[] data=new byte[width*(height+shift)*4];
+            for(int i=0;i<width*(height+shift);i++)
+            {
+                data[4*i]=(byte)(i/width);
+                data[4*i+1]=(byte)(i%width);
+                data[4*i+2]=(byte)((i/width)/16+(i%width)/32);
+            }
+            var full=BitmapSource.Create(width,height+shift,96,96,PixelFormats.Bgr32,null,data,width*4);
+            var shot=new LongShot(new CroppedBitmap(full,new Int32Rect(0,0,width,height)));
+            Check(shot.Append(new CroppedBitmap(full,new Int32Rect(0,shift,width,height)))==Joined.Added &&
+                System.Linq.Enumerable.SequenceEqual(data,ReadPixels(shot.Result())),"unique gradient rows do not alias after 1024 lines");
+        }
+
+        static void TestRepeatedOrders()
+        {
+            // Every five rows look identical except for the order number in the first column.
+            string[] action={"核对发货数量","补录物流编号","打印发货清单","检查收货地址","确认到货时间"};
+            string[] state={"待处理","处理中","已完成","需复核","待确认"};
+            string[] route={"仓库一组","运输二组","制单小组","收货小组","物流专线"};
+            var sheet=Photos.Render(480,960,dc=>{
+                for(int j=0;j<24;j++)
+                {
+                    int id=j%5,y=40*j;
+                    dc.DrawRectangle(id%2==0?Ui.White:Ui.Paper,null,new Rect(0,y,480,40));
+                    dc.DrawRectangle(Ui.Line,null,new Rect(0,y+39,480,1));
+                    Caption(dc,"X"+(1100+j),12,y+9,15,Ui.Muted);
+                    Caption(dc,action[id],100,y+9,15,Ui.Ink);
+                    Caption(dc,route[id],259,y+9,15,Ui.Muted);
+                    Caption(dc,state[id],400,y+9,15,Ui.Accent);
+                }
+            });
+            Func<int,int,BitmapSource> part=(y,h)=>new FormatConvertedBitmap(
+                new CroppedBitmap(sheet,new Int32Rect(0,y,480,h)),PixelFormats.Bgr32,null,0);
+            foreach(int step in new[]{30,64,90,120,150,175,190,205,210,215,220,225,230,235,240,245,250,255,260,280,300,330,430})
+            {
+                var shot=new LongShot(part(0,320));
+                var result=shot.Append(part(step,320));
+                if(step==230 || step==30) Check(result==Joined.Added,"order table joined at "+step);
+                if(result==Joined.Added)
+                    Check(step<320 && shot.Extent==320+step &&
+                        System.Linq.Enumerable.SequenceEqual(ReadPixels(shot.Result()),ReadPixels(part(0,320+step))),
+                        "order IDs must never skip rows at "+step);
+                else Check(shot.Extent==320 && shot.Count==1,"uncertain order join preserves last image");
+                if(step==230) Photos.Save(shot.Result(),System.IO.Path.Combine(Out,"order-join.png"));
+            }
+            LongShot periodic=null;
+            var shorter=new byte[147*320*4];
+            var period=ReadPixels(Strip(0,240));
+            foreach(int pos in new[]{0,270})
+            {
+                for(int y=0;y<320;y++) Buffer.BlockCopy(period,147*4*((pos+y)%240),shorter,y*147*4,147*4);
+                if(pos==0) periodic=new LongShot(BitmapSource.Create(147,320,96,96,PixelFormats.Bgr32,null,shorter,147*4));
+                else Check(periodic.Append(shorter)==Joined.Uncertain && periodic.Extent==320,"ambiguous long repeat");
+            }
+        }
+
+        static BitmapSource Table(int shift,int period,int ids,int header,int bar)
+        {
+            var pixels=new int[480*320];
+            for(int y=0;y<320;y++)
+            for(int x=0;x<480;x++)
+            {
+                int n=y+shift;
+                int color=y<header?y*655+x:
+                    bar==1 && x>475 && y>40+shift/5 && y<105+shift/5?0x777777:
+                    bar==2 && x>475?shift*432+y*253:
+                    n%40<2?0xE9EAF2:
+                    n%40<11 || n%40>29 || x%120<9 || x%120>107?0xffffff:
+                    ((x<ids?n:n%period)*23791+x*61)&0xffffff;
+                pixels[y*480+x]=color;
+            }
+            return BitmapSource.Create(480,320,96,96,PixelFormats.Bgr32,null,pixels,480*4);
+        }
+
+        static void TestTableBands()
+        {
+            bool full=Array.IndexOf(Environment.GetCommandLineArgs(),"--benchmark")>=0;
+            int total=0,accepted=0,clear=0,matched=0;
+            foreach(int bar in new[]{0,1,2})
+            foreach(int header in full?new[]{0,40,64}:new[]{40})
+            foreach(int ids in full?new[]{0,14,50,90,120,300,480}:new[]{0,14,480})
+            foreach(int period in full?new[]{120,160,200,240,280,320}:new[]{200})
+            {
+                var first=Table(0,period,ids,header,bar);
+                foreach(int shift in full?new[]{20,35,64,105,118,140,160,170,185,200,215,230,240,250,270,290,300}:new[]{20,230,240})
+                {
+                    if(shift>=320-header) continue;
+                    var shot=new LongShot(first);
+                    bool added=shot.Append(Table(shift,period,ids,header,bar))==Joined.Added;
+                    Check(shot.Extent==320+(added?shift:0),"repeated table under a fixed header, shift "+shift+
+                        ", period "+period+", ID width "+ids+", bar "+bar+", header "+header);
+                    total++;
+                    if(added) accepted++;
+                    if(ids==0 || shift>(320-header)/2) continue;
+                    clear++;
+                    if(added) matched++;
+                }
+            }
+            Check(matched*10>=clear*9,"accept distinct table rows with ample overlap");
+            if(full) Console.WriteLine("Tables: {0}/{1} correct joins, {2}/{3} with IDs and >=50% overlap. No wrong joins.",
+                accepted,total,matched,clear);
+        }
+
         static void TestLongShots()
         {
-            TestDocuments(); TestWideShots(); TestReadingPage();
+            TestTableBands();
+            TestDocuments(); TestWideShots(); TestReadingPage(); TestRepeatedOrders(); TestGradientRows();
             var limit=new LongShot(Strip(0,32720));
             Check(limit.Append(Strip(60,32720))==Joined.Limit && limit.Extent==32720 && limit.Count==1,"stop before crossing the image dimension limit");
             var controller=new CaptureStrip(new Rect(0,0,147,240),null);

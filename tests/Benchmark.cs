@@ -133,6 +133,55 @@ namespace Shizhen
             Console.WriteLine("30 min timeline: {0} frames, 60 pulse pairs, worst decoded edge difference {1:F3} ms (4800 Hz verification).",length,worst*1000d/checkRate);
         }
 
+        static void CaptureBenchmark(bool hardware)
+        {
+            const int w=3840,h=2160,rate=60;
+            string path=Path.Combine(Out,"live-pipeline-"+(hardware?"nvenc":"software")+".mp4");
+            if(File.Exists(path)) File.Delete(path);
+            if(hardware && (!EncoderInfo.Get().Nvenc || !Movie.CheckDestination(path,rate,true,w,h,true)))
+            {
+                Console.WriteLine("NVENC unavailable. Software benchmark only.");
+                return;
+            }
+            var region=new Rect(0,0,w,h);
+            var page=new Page(region);
+            page.Items.Add(new Mark(Tool.Spotlight,new[]{new Point(w*.2,h*.25),new Point(w*.8,h*.75)},Colors.Orange,4));
+            page.Items.Add(new Mark(Tool.Arrow,new[]{new Point(82,h-55),new Point(w-95,70)},Colors.Red,7));
+            page.Items.Add(new Mark(Tool.Cover,new[]{new Point(20,20),new Point(196,80)},Colors.Black,7));
+            var options=new Recording(page) { Path=path,Rate=rate,Pointer=false,Hardware=hardware,Sources=Sound.System|Sound.Microphone };
+            var strip=new CaptureStrip(region,options);
+            var baseline=new byte[w*h*4];
+            for(int y=0;y<h;y++)
+            for(int x=0;x<w;x++)
+            {
+                int i=4*(y*w+x);
+                baseline[i]=(byte)(x/16); baseline[i+1]=(byte)(y/9); baseline[i+2]=(byte)((x+y)/24);
+            }
+            var buffers=new[]{new byte[baseline.Length],new byte[baseline.Length]};
+            int samples=0;
+            strip.RecordFrames(slot=>{
+                if(strip.Duration>=3.4) { strip.RequestStop(); return buffers[slot]; }
+                var data=buffers[slot];
+                Buffer.BlockCopy(baseline,0,data,0,data.Length);
+                byte value=(byte)(++samples%2==0?0:255);
+                for(int y=330;y<380;y++)
+                for(int x=420;x<520;x++)
+                {
+                    int p=(y*w+x)*4;
+                    data[p]=data[p+1]=data[p+2]=value;
+                }
+                return data;
+            });
+            var marker=DecodeFixture(path,"-map 0:v:0 -vf crop=2:2:436:358 -pix_fmt gray -fps_mode passthrough -f rawvideo");
+            int distinct=1;
+            for(int i=4;i<marker.Length;i+=4) if(Math.Abs(marker[i]-marker[i-4])>90) distinct++;
+            Check(strip.Warning==null && samples==strip.Captured && samples==distinct,"every new frame survives the pipeline");
+            Check(Math.Abs(strip.Duration*rate-strip.Timeline)<1,"controller clock and encoded timeline");
+            CheckSilentTrack(path,strip.Timeline,rate);
+            Console.WriteLine("4K target 60, {0}: {1} independent samples in {2:F3} s, {3:F1} unique fps, held {4:P1}.",
+                hardware?"NVENC":"CPU",distinct,(double)strip.Timeline/rate,strip.AverageRate,1.0-distinct/(double)strip.Timeline);
+        }
+
         static void Benchmark()
         {
             Console.WriteLine("Synthetic data only, no display capture, live clipboard or audio endpoints.");
@@ -193,7 +242,9 @@ namespace Shizhen
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"--video")>=0)
             {
                 EncodeBenchmark(1920,1080,60,180);
-                EncodeBenchmark(3840,2160,24,132);
+                EncodeBenchmark(3840,2160,24,354);
+                CaptureBenchmark(false);
+                CaptureBenchmark(true);
                 LongTimeline();
             }
         }

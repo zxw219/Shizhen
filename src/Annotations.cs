@@ -112,7 +112,7 @@ namespace Shizhen
         {
             if ((Tool!=Tool.Text && Tool!=Tool.Step) || frame.Contains(Bounds)) return this;
             var fit=Layout.Move(Bounds,new Vector(),frame);
-            return Shift(new Vector(Math.Floor(fit.X)-Math.Floor(Bounds.X),Math.Floor(fit.Y)-Math.Floor(Bounds.Y)));
+            return Shift(fit.TopLeft-Bounds.TopLeft);
         }
 
         public bool Segment { get { return Tool==Tool.Arrow || Tool==Tool.Line; } }
@@ -156,17 +156,30 @@ namespace Shizhen
         BitmapSource sampled;
         DrawingGroup patch;
         Rect sampleArea;
+        Mark[] sampleCovers;
 
-        public void Pixelate(DrawingContext dc,BitmapSource source,Rect frame)
+        public void Pixelate(DrawingContext dc,BitmapSource source,Page page)
         {
-            var box=Rect.Intersect(Bounds,frame);
+            var box=Rect.Intersect(Bounds,page.Frame);
             if (box.IsEmpty || box.Width<1 || box.Height<1) return;
-            if (source!=sampled || sampleArea!=box)
+            var covers=page.Items.Where(m=>m.Tool==Tool.Cover && m.Bounds.IntersectsWith(box)).ToArray();
+            if (source!=sampled || sampleArea!=box || !covers.SequenceEqual(sampleCovers))
             {
                 int w=(int)Math.Max(1,Math.Round(box.Width/(Weight*3)));
                 int h=(int)Math.Max(1,Math.Round(box.Height/(Weight*3)));
                 var region=new Int32Rect((int)box.X,(int)box.Y,(int)box.Width,(int)box.Height);
-                var crop=new CroppedBitmap(source,region);
+                BitmapSource crop=new CroppedBitmap(source,region);
+                // Seal the source at native resolution before a mosaic can sample across a cover edge.
+                if(covers.Length!=0)
+                {
+                    var original=crop;
+                    crop=Photos.Render(region.Width,region.Height,ctx=>{
+                        ctx.DrawImage(original,Photos.Bounds(original));
+                        ctx.PushTransform(new TranslateTransform(-region.X,-region.Y));
+                        foreach(var cover in covers) cover.Draw(ctx);
+                        ctx.Pop();
+                    });
+                }
                 var small=Photos.Render(w,h,ctx=>{
                     var dst=new Rect(0,0,w,h);
                     ctx.DrawRectangle(Brushes.White,null,dst);
@@ -176,7 +189,7 @@ namespace Shizhen
                 RenderOptions.SetBitmapScalingMode(patch,BitmapScalingMode.NearestNeighbor);
                 patch.Children.Add(new ImageDrawing(small,box));
                 patch.Freeze();
-                sampled=source; sampleArea=box;
+                sampled=source; sampleArea=box; sampleCovers=covers;
             }
             dc.DrawDrawing(patch);
         }

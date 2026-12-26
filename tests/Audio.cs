@@ -17,8 +17,97 @@ namespace Shizhen
 
     static partial class Smoke
     {
+        static readonly AudioDevice[] speakers={new AudioDevice("play-id","桌面扬声器",true),new AudioDevice("headset","USB 耳机",false)};
+        static readonly AudioDevice[] inputs={new AudioDevice("mic-id","USB 麦克风",true),new AudioDevice("array","阵列麦克风",false)};
+        static readonly AudioDevice[] muted=new AudioDevice[0];
+        static readonly EncoderInfo features=new EncoderInfo("fixture"," V....D libx264\n A....D aac\n V....D gif","Muxer mp4 hybrid_fragmented");
+
+        static void TestAudioSetup()
+        {
+            var area=new Rect(0,0,640,480);
+            var gifOnly=new EncoderInfo("fixture"," V..... libx264rgb\n V....D gif","Muxer mp4");
+            var gif=new RecordDialog(area,speakers,inputs,gifOnly);
+            Check(!gifOnly.Mp4 && !gif.mp4.IsEnabled && gif.gif.IsChecked==true && gif.Sources==Sound.None &&
+                !gif.test.IsEnabled,"GIF fallback does not mistake libx264rgb for libx264 or open audio");
+            gif.Close();
+            var noAac=new EncoderInfo("fixture"," V..... libx264\n A....D aac_mf","Muxer mp4");
+            var silent=new RecordDialog(area,speakers,inputs,noAac);
+            Check(silent.mp4.IsEnabled && !silent.gif.IsEnabled && !silent.speaker.IsEnabled && !silent.mic.IsEnabled &&
+                silent.Sources==Sound.None && !silent.test.IsEnabled,"MP4 without an AAC encoder is visibly silent");
+            silent.Close();
+            var nvenc=new EncoderInfo("fixture"," V..... libx264\n V....D h264_nvenc\n A....D aac","Muxer mp4");
+            var fast=new RecordDialog(new Rect(0,0,3840,2160),speakers,inputs,nvenc);
+            Check(fast.hardware.IsChecked==true && fast.hardware.IsEnabled && fast.Rate==24,
+                "4K requests a hardware check and keeps the conservative frame rate");
+            fast.Close();
+            int refused=0;
+            try { noAac.Check(false,true); } catch(InvalidOperationException) { refused++; }
+            try { noAac.Check(true,false); } catch(InvalidOperationException) { refused++; }
+            try { gifOnly.Check(false,false); } catch(InvalidOperationException) { refused++; }
+            string original=Environment.GetEnvironmentVariable("PATH");
+            try
+            {
+                Environment.SetEnvironmentVariable("PATH",".;relative;invalid:;\\\\host\\share");
+                try { EncoderInfo.Get(); } catch(InvalidOperationException) { refused++; }
+            }
+            finally { Environment.SetEnvironmentVariable("PATH",original); }
+            Check(refused==4,"preflight rejects absent tools and unsupported encoders");
+            bool started=false;
+            var options=new Recording { Sources=Sound.Microphone|Sound.System,MicrophoneId="test-in",PlaybackId="test-out" };
+            using(var probe=new SoundMix(block=>started=true,options)) probe.Open(true);
+            Check(!started && options.MicrophoneId=="test-in" && options.PlaybackId=="test-out","paused device check produces no audio");
+            var noDefault=new RecordDialog(area,new[]{speakers[1]},new[]{inputs[1]},features);
+            Check(noDefault.Sources==Sound.None && !noDefault.test.IsEnabled,"never auto-enable a non-default endpoint");
+            noDefault.Close();
+            using(var stop=new System.Threading.CancellationTokenSource())
+            {
+                var config=new Recording { Sources=Sound.Microphone };
+                stop.Cancel();
+                bool cancelled=false;
+                try { SoundTrial.Record(config,stop.Token,delegate{}); } catch(OperationCanceledException) { cancelled=true; }
+                Check(cancelled,"cancelled sound trial opens nothing");
+                config.SetGain(Sound.Microphone,0);
+                bool silentTrial=false;
+                try { SoundTrial.Record(config,System.Threading.CancellationToken.None,delegate{}); }
+                catch(InvalidOperationException) { silentTrial=true; }
+                Check(silentTrial,"zero gain is never recorded for a sound test");
+            }
+        }
+
+        static void TestPlanar()
+        {
+            // The unused BGRX byte is deliberately different in every pixel.
+            int[] colors={0,0xFFFFFF,0xFF0000,0x00FF00,0x0000FF,0x808080};
+            byte[] pixels=new byte[12*2*4],yuv=new byte[36];
+            for(int i=0;i<24;i++)
+            {
+                int rgb=colors[(i%12)/2];
+                pixels[4*i]=(byte)rgb; pixels[4*i+1]=(byte)(rgb>>8);
+                pixels[4*i+2]=(byte)(rgb>>16); pixels[4*i+3]=(byte)i;
+            }
+            AviFeed.ToI420(pixels,yuv,12,2);
+            Check(yuv.Take(12).SequenceEqual(new byte[]{16,16,235,235,82,82,144,144,41,41,126,126}) &&
+                yuv.Take(12).SequenceEqual(yuv.Skip(12).Take(12)),"I420 black/white and color luma");
+            Check(yuv.Skip(24).SequenceEqual(new byte[]{128,128,90,54,240,128,128,128,240,34,110,128}),
+                "I420 U then V, each covering two rows");
+            bool refused=false;
+            try { AviFeed.ToI420(pixels,yuv,3,8); } catch(ArgumentException) { refused=true; }
+            Check(refused,"odd input needs the original padded path");
+            using(var packet=new MemoryStream())
+            using(var writer=new BinaryWriter(packet))
+            {
+                AviFeed.Header(writer,3840,2160,60,false,true);
+                var bytes=packet.ToArray();
+                Check(packet.Length==224 && BitConverter.ToInt32(bytes,180)==2160 &&
+                    BitConverter.ToInt32(bytes,188)==0x30323449 && BitConverter.ToInt32(bytes,192)==12441600,
+                    "one 4K I420 stream with exactly 12 bits per pixel");
+            }
+        }
+
         static void TestAudio()
         {
+            TestPlanar();
+            TestAudioSetup();
             AudioInput.CheckPackets(Check);
             if (Array.IndexOf(Environment.GetCommandLineArgs(),"--audio-config")>=0)
             {
@@ -82,7 +171,7 @@ namespace Shizhen
                     BitConverter.ToInt16(sink.GetBuffer(),(capacity+305)*4)==2,"muting trims only the selected input at the boundary");
             }
 
-            var options=new RecordDialog(new Rect(0,0,1080,720),true,true);
+            var options=new RecordDialog(new Rect(0,0,1080,720),speakers,inputs,features);
             var sys=options.speaker;
             var mic=options.mic;
             Check(options.Rate==30 && options.Settings.Gain(Sound.System)==100 && options.penKey.IsChecked==false,"balanced recording defaults");
@@ -93,7 +182,12 @@ namespace Shizhen
             options.rate.SelectedItem=60;
             Check(options.Rate==60,"high rate selected");
             Check(options.Sources==Sound.System && options.Pointer,"speaker default, microphone opt-in");
+            Check(options.test.IsEnabled && !options.replay.IsEnabled && !options.inputList.IsEnabled &&
+                options.Settings.PlaybackId=="play-id","read-only endpoint selection with no pre-recorded sound");
             mic.IsChecked=true; mic.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            options.playbackList.SelectedIndex=1; options.inputList.SelectedIndex=1;
+            Check(options.inputList.IsEnabled && options.Settings.MicrophoneId=="array" && options.Settings.PlaybackId=="headset",
+                "both device choices stick to endpoint IDs");
             Check(options.Sources==(Sound.System|Sound.Microphone),"both inputs");
             options.gif.IsChecked=true;
             Check(options.Rate==12,"GIF has a fixed rate");
@@ -103,9 +197,9 @@ namespace Shizhen
             Check(options.Sources==Sound.Microphone && options.Destination.EndsWith(".mp4"),"microphone-only path");
             mic.IsChecked=false;
             Check(options.Sources==Sound.None,"silent MP4");
-            var unavailable=new RecordDialog(new Rect(0,0,640,480),false,false);
+            var unavailable=new RecordDialog(new Rect(0,0,640,480),muted,muted,features);
             Check(unavailable.Sources==Sound.None,"no endpoint fallback");
-            var large=new RecordDialog(new Rect(0,0,3840,2160),true,true);
+            var large=new RecordDialog(new Rect(0,0,3840,2160),speakers,inputs,features);
             Check(large.Rate==24 && large.Sources==Sound.System,"large frame conservative default");
             large.Close();
             var settings=new Recording { Path="example.mp4",Sources=Sound.System|Sound.Microphone,Rate=60 };

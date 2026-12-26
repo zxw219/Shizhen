@@ -31,6 +31,7 @@ namespace Shizhen
         bool closing, busy;
         CaptureStrip live;
         string lastMovie;
+        int lastRate=30;
         System.Threading.CancellationTokenSource waiting;
         Options preferences=new Options();
         bool savedOptions;
@@ -117,6 +118,8 @@ namespace Shizhen
             }
             menu.Items.Add("剪贴板图片贴到屏幕",null,(s,e)=>Paste(true));
             menu.Items.Add("取消倒计时 / 完成录制",null,(s,e) => { if(live!=null) live.Finish(); else CancelDelay(); });
+            menu.Items.Add("回放与裁剪录屏…",null,(s,e) => ReviewMovie());
+            menu.Items.Add("恢复中断的录屏…",null,(s,e) => RecoverMovie());
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("恢复贴图操作",null,(s,e) => ReleasePins());
             menu.Items.Add("找回刚关闭的贴图",null,(s,e) => RestorePin());
@@ -231,6 +234,16 @@ namespace Shizhen
             Pin[] visible = pins.Where(p => p.IsVisible).ToArray();
             try
             {
+                if(job==Job.Record)
+                {
+                    var codecs=await Task.Run(()=>EncoderInfo.Get());
+                    if(!codecs.Mp4)
+                    {
+                        if(!codecs.Gif) codecs.Check(false,false);
+                        if(MessageBox.Show(this,"当前 FFmpeg 不支持 libx264 或 MP4 封装。继续录制无声 GIF 吗？",
+                            "录制格式受限",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
+                    }
+                }
                 var recorded = baseline;
                 bool compare = job == Job.Compare && recorded != null;
                 Rect bounds = compare ? sameArea : Local.Desktop;
@@ -271,10 +284,10 @@ namespace Shizhen
             }
         }
 
-        void ShowEditor(BitmapSource image, Rect display, Job job)
+        void ShowEditor(BitmapSource image, Rect display, Job job,bool generated=false)
         {
             var record=display.IsEmpty ? recent.Find(r=>r.Picture==image) : null;
-            var editor = record==null ? new Editor(image,display,job) :
+            var editor = record==null ? new Editor(image,display,job,generated:generated) :
                 new Editor(record.Background,display,job,record.Marks);
             if (!display.IsEmpty)
             {
@@ -291,7 +304,7 @@ namespace Shizhen
                     sameArea=area;
                 }
                 if (!preferences.Private) Remember(editor.Document(photo)); else RenderHistory();
-                status.Text = (mode==Finish.Trace?"原位叠图已穿透，点右侧恢复":mode==Finish.Pin?"已贴图":mode==Finish.Copy?"已复制":mode==Finish.Save?"已保存":"已设定基准图，再按同区对比查看变化")
+                status.Text = (mode==Finish.Trace?"原位叠图已穿透，点右侧恢复":mode==Finish.Pin?"已贴图":mode==Finish.Copy?"已复制":mode==Finish.SaveCopy?"已保存并复制":mode==Finish.Save?"已保存":"已设定基准图，再按同区对比查看变化")
                     + "  ·  " + photo.PixelWidth + " × " + photo.PixelHeight;
                 if (mode==Finish.Compare && !IsVisible) Notice(status.Text);
             };
@@ -302,18 +315,18 @@ namespace Shizhen
                 live=strip;
                 try { strip.ShowDialog(); } finally { live=null; }
                 if (strip.Failure!=null) { Local.Error(this,strip.Failure); return; }
-                if (strip.Saved) SavedMovie(editor.MovieSettings.Path);
+                if (strip.Saved) SavedMovie(editor.MovieSettings.Path,strip,editor.MovieSettings.Rate);
                 if (!String.IsNullOrEmpty(strip.Warning)) MessageBox.Show(strip.Warning,strip.Title,MessageBoxButton.OK,MessageBoxImage.Warning);
-                if (strip.Result!=null) ShowEditor(strip.Result,Rect.Empty,Job.Edit);
+                if (strip.Result!=null) ShowEditor(strip.Result,Rect.Empty,Job.Edit,true);
             }
             if (job==Job.Compare && baseline!=null) RenderHistory();
         }
 
-        void Edit(BitmapSource image)
+        void Edit(BitmapSource image,bool generated=false)
         {
             if (!CanLaunch) return;
             busy=true;
-            try { ShowEditor(image,Rect.Empty,Job.Edit); }
+            try { ShowEditor(image,Rect.Empty,Job.Edit,generated); }
             catch (Exception ex) { Local.Error(this,ex); }
             finally { busy=false; }
         }
@@ -347,16 +360,79 @@ namespace Shizhen
             RenderHistory();
         }
 
-        internal void SavedMovie(string path)
+        void ReviewMovie()
         {
+            if(!CanLaunch) return;
+            busy=true;
+            try
+            {
+                string file=lastMovie;
+                int fps=lastRate;
+                if(!File.Exists(file) || !file.EndsWith(".mp4",StringComparison.OrdinalIgnoreCase) ||
+                    (Keyboard.Modifiers&ModifierKeys.Shift)!=0)
+                {
+                    var choose=new Microsoft.Win32.OpenFileDialog {Title="选择录制的 MP4",Filter="录屏视频|*.mp4",CheckFileExists=true};
+                    if(choose.ShowDialog(this)!=true) return;
+                    file=choose.FileName; fps=30;
+                }
+                using(var input=File.OpenRead(file))
+                {
+                    var header=new byte[8];
+                    if(input.Read(header,0,8)!=8 || System.Text.Encoding.ASCII.GetString(header,4,4)!="ftyp")
+                        throw new InvalidDataException("请选择有效的 MP4 录屏。");
+                }
+                var view=new Playback(file,fps) {Owner=this};
+                view.ShowDialog();
+                if(view.Saved!=null) SavedMovie(view.Saved,null,view.SavedRate);
+            }
+            catch(Exception ex) { Local.Error(this,ex); }
+            finally { busy=false; }
+        }
+
+        async void RecoverMovie()
+        {
+            if(!CanLaunch) return;
+            busy=true;
+            try
+            {
+                var choose=new Microsoft.Win32.OpenFileDialog {Title="在原录屏目录中选择未完成的 MP4",
+                    Filter="拾帧录屏片段|*.partial.mp4|其他 MP4|*.mp4",CheckFileExists=true};
+                if(choose.ShowDialog(this)!=true) return;
+                var save=new Microsoft.Win32.SaveFileDialog { Title="另存恢复的录屏，原文件会保留",
+                    FileName="拾帧恢复 "+DateTime.Now.ToString("yyyy-MM-dd HHmmss")+".mp4",
+                    Filter="MP4 视频|*.mp4",InitialDirectory=Path.GetDirectoryName(choose.FileName),OverwritePrompt=false };
+                if(save.ShowDialog(this)!=true) return;
+                string input=choose.FileName,output=save.FileName;
+                status.Text="正在恢复可读取的片段…";
+                await Task.Run(()=>Movie.Recover(input,output));
+                SavedMovie(output);
+                Notice("已另存可恢复的片段。请检查结尾，原文件仍保留。");
+            }
+            catch(Exception ex)
+            {
+                status.Text="未能恢复。原文件仍保留。";
+                Local.Error(this,ex);
+            }
+            finally { busy=false; }
+        }
+
+        internal void SavedMovie(string path,CaptureStrip strip=null,int fps=30)
+        {
+            string summary="";
+            if(strip!=null && strip.Timeline>0)
+            {
+                int held=strip.Timeline-strip.Captured;
+                summary=String.Format("  ·  采样 {0} 帧  ·  {1:F1} fps  ·  画面保持 {2:P1}",strip.Captured,strip.AverageRate,(double)held/strip.Timeline);
+            }
             if(!preferences.Private)
             {
                 lastMovie=path;
-                reveal.ToolTip=lastMovie;
+                lastRate=fps;
+                reveal.ToolTip=lastMovie+summary;
                 reveal.Visibility=Visibility.Visible;
                 RenderHistory();
             }
-            Notice(preferences.Private?"录制已保存。":"录制已保存  ·  "+Path.GetFileName(path));
+            Notice("录制已保存"+summary+(preferences.Private?"":"  ·  "+Path.GetFileName(path)));
         }
 
         void RevealMovie()
@@ -378,6 +454,7 @@ namespace Shizhen
         void ForgetMovie()
         {
             lastMovie=null;
+            lastRate=30;
             reveal.ToolTip=null;
             reveal.Visibility=Visibility.Collapsed;
         }
@@ -568,7 +645,7 @@ namespace Shizhen
             window.Remember=Remember;
             busy=true;
             try { window.ShowDialog(); } finally { busy=false; }
-            if (window.Result!=null) Edit(window.Result);
+            if (window.Result!=null) Edit(window.Result,true);
         }
 
         void Preferences()

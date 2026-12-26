@@ -480,7 +480,8 @@ namespace Shizhen
                 Program.Prepare();
                 var app=Program.CreateApp(ShutdownMode.OnExplicitShutdown);
                 if(Array.IndexOf(Environment.GetCommandLineArgs(),"--benchmark")>=0) Benchmark();
-                TestSettings(); TestAudio(); TestInk(); TestWindows(); TestInput(); TestLongShots(); TestLayout(); TestHistory(); TestRendering(); TestVideo(); Review();
+                TestSettings(); TestAudio(); TestInk(); TestWindows(); TestInput(); TestLongShots(); TestLayout(); TestHistory();
+                TestRendering(); TestSealedMosaics(); TestUnsavedImages(); TestTextBounds(); TestVideo(); Review();
                 Console.WriteLine("PASS: {0} assertions. WPF review images in {1}",checks,Out);
                 GC.KeepAlive(app);
                 return 0;

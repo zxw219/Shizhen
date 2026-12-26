@@ -449,20 +449,29 @@ namespace Shizhen
             Tool = tool; Pick = Crop = false; Active = -1; Refresh();
         }
 
-        public void EnterText(Point point, string value,double width=0)
+        public bool EnterText(Point point, string value,double width=0,bool fit=false)
         {
-            if (Busy || String.IsNullOrWhiteSpace(value)) return;
-            if(Active>=0 && history.Now.Items[Active].Tool!=Tool.Text) return;
+            if (Busy || !Ready || String.IsNullOrWhiteSpace(value)) return false;
+            if(Active>=0 && history.Now.Items[Active].Tool!=Tool.Text) return false;
             var page = history.Now.Copy();
-            double wrap=width>0?Math.Min(width,page.Frame.Width):page.Frame.Width;
-            var mark = new Mark(Tool.Text, new [] { point }, Color, Weight, value,wrap).FitLabel(page.Frame);
+            double wrap=!fit && width>0?Math.Min(width,page.Frame.Width):page.Frame.Width;
+            double size=Weight;
+            Mark mark;
+            do
+            {
+                mark=new Mark(Tool.Text,new[]{point},Color,size,value,wrap).FitLabel(page.Frame);
+                if(page.Frame.Contains(mark.Bounds)) break;
+                if(!fit || size<=1) return false;
+                size--;
+            } while(true);
             if (Active >= 0)
             {
-                if(page.Items[Active].Text==value) { Use(Tool.Pointer); return; }
+                if(page.Items[Active].Text==value && !fit) { Use(Tool.Pointer); return true; }
                 page.Items[Active] = mark;
             }
             else page.Items.Add(mark);
             history.Commit(page); Use(Tool.Pointer);
+            return true;
         }
 
         public void ChangeWeight(int by)
@@ -473,14 +482,16 @@ namespace Shizhen
         public void SetStyle(Color color, double width)
         {
             if(Busy || Color==color && Weight==width || Active>=0 && StyledTool==Tool.Cover) return;
-            Color = color; Weight = width;
             if (Active >= 0)
             {
                 var page = history.Now.Copy();
                 Mark old = page.Items[Active];
-                page.Items[Active] = new Mark(old.Tool, old.Points, color, width, old.Text,old.WrapWidth).FitLabel(page.Frame);
+                var updated=new Mark(old.Tool, old.Points, color, width, old.Text,old.WrapWidth).FitLabel(page.Frame);
+                if(old.Tool==Tool.Text && !page.Frame.Contains(updated.Bounds)) return;
+                page.Items[Active]=updated;
                 history.Commit(page);
             }
+            Color = color; Weight = width;
             Refresh();
         }
 

@@ -12,12 +12,13 @@ namespace Shizhen
         {
             public IntPtr Address;
             public uint Count,Flags;
+            public ulong Stamp;
             public int Status,Released;
             public void GetNextPacketSize(out uint frames) { frames=Count; }
             public int GetBuffer(out IntPtr data,out uint frames,out uint flags,out ulong position,out ulong stamp)
             {
                 data=Address; frames=Status==0?Count:0; flags=Flags; position=0;
-                stamp=(ulong)((Stopwatch.GetTimestamp()/(double)Stopwatch.Frequency-.30)*10000000);
+                stamp=Stamp!=0?Stamp:(ulong)((Stopwatch.GetTimestamp()/(double)Stopwatch.Frequency-.30)*10000000);
                 return Status;
             }
             public void ReleaseBuffer(uint frames)
@@ -71,6 +72,27 @@ namespace Shizhen
                     try { input.Read(mix,25000); }
                     catch(COMException) { disconnected=true; }
                     check(disconnected && cursor.Released==4,"endpoint invalidation reaches recorder");
+                    long end=Stopwatch.GetTimestamp()-Stopwatch.Frequency/2;
+                    cursor.Status=0; cursor.Flags=0; cursor.Count=4;
+                    cursor.Stamp=(ulong)(end*1e7/Stopwatch.Frequency-2e7/SoundMix.Rate);
+                    input.Read(mix,25000,0,end,true);
+                    cursor.Stamp+=2000; cursor.Count=4;
+                    input.Read(mix,25000,0,end,true);
+                    cursor.Flags=4; cursor.Count=4;
+                    input.Read(mix,25000,0,end,true);
+                    mix.Flush(25020,true);
+                    check(cursor.Released==7 && mix.Uncertain==Sound.System && BitConverter.ToInt16(sink.GetBuffer(),24998*4)==31 &&
+                        BitConverter.ToInt16(sink.GetBuffer(),24999*4)==62 &&
+                        BitConverter.ToInt64(sink.GetBuffer(),24996*4)==0 &&
+                        BitConverter.ToInt64(sink.GetBuffer(),25000*4)==0 &&
+                        BitConverter.ToInt64(sink.GetBuffer(),25008*4)==0,
+                        "drain only the timestamped part before Stop even when polled half a second later");
+                    mix.Put(Sound.System,new short[]{91,92,93,94},2,25028,0,true);
+                    mix.Put(Sound.System,new short[]{51,52},1,25023,0,true);
+                    mix.Cut(Sound.System,25025);
+                    mix.Flush(25040,true);
+                    check(BitConverter.ToInt16(sink.GetBuffer(),25023*4)==51 &&
+                        BitConverter.ToInt64(sink.GetBuffer(),25028*4)==0,"out-of-order audio beyond the cutoff is cleared");
                 }
             }
             finally { memory.Free(); }

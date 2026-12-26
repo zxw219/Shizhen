@@ -39,17 +39,30 @@ namespace Shizhen
         public void Blend(byte[] destination)
         {
             if(shade!=null)
-                foreach(var box in shade)
-                    for(int y=(int)box.Top;y<box.Bottom;y++)
-                    {
-                        int start=(y*(int)frame.Width+(int)box.Left)*4;
-                        int end=start+(int)box.Width*4;
-                        for(int p=start;p<end;p+=4)
-                        {
-                            destination[p]>>=1; destination[p+1]>>=1; destination[p+2]>>=1;
-                        }
-                    }
+            {
+                int h=(int)frame.Height;
+                if(destination.Length>=8000000 && Environment.ProcessorCount>=4)
+                    System.Threading.Tasks.Parallel.For(0,4,i=>Darken(destination,i*h/4,(i+1)*h/4));
+                else Darken(destination,0,h);
+            }
             foreach(var stroke in strokes) stroke.Blend(destination);
+        }
+
+        void Darken(byte[] destination,int top,int bottom)
+        {
+            foreach(var box in shade)
+            {
+                int last=Math.Min(bottom,(int)Math.Ceiling(box.Bottom));
+                for(int y=Math.Max(top,(int)box.Top);y<last;y++)
+                {
+                    int start=(y*(int)frame.Width+(int)box.Left)*4;
+                    int end=start+(int)box.Width*4;
+                    for(int p=start;p<end;p+=4)
+                    {
+                        destination[p]>>=1; destination[p+1]>>=1; destination[p+2]>>=1;
+                    }
+                }
+            }
         }
 
         sealed class Stamp

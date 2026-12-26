@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; media-src 'self' file:; style-src 'unsafe-inline'; script-src 'sha256-9QwcyvjdJNhJCvdQCpyRp1aRTgLLZu8a3gjriCEGjac='">
-<title>拾帧 0.3.0 · 截图与录屏使用手册</title>
+<title>拾帧 0.4.0 · 截图与录屏使用手册</title>
 <style>
 :root{color-scheme:light;--paper:#f6f7fb;--ink:#171b31;--sub:#555e76;--line:#dfe1ec;--brand:#5041de;--wash:#eeedff}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.84 'Microsoft YaHei UI','PingFang SC',sans-serif}
@@ -55,8 +55,8 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 </head>
 <body>
 <header id="top">
-<div class="name"><svg aria-hidden="true" width="37" height="37" viewBox="0 0 48 48"><rect width="48" height="48" fill="#5943ed" rx="13"/><path d="M22 12H14Q11 12 11 15V22M26 36H34Q37 36 37 33V26M11 28L17 34M37 20L31 14" stroke="#fff" stroke-width="3.5" stroke-linecap="round" fill="none"/><path d="M24 15Q25 23 33 24Q25 25 24 33Q23 25 15 24Q23 23 24 15Z" fill="#ffde7d"/></svg>拾帧</div><small>0.3.0　·　本地使用手册</small>
-<nav aria-label="目录"><a href="#start">快速开始</a><a href="#record">有声录屏</a><a href="#demo">试试对比</a><a href="#edit">标注键位</a><a href="#scroll">长截图</a><a href="#tasks">常用操作</a><a href="#privacy">隐私</a></nav>
+<div class="name"><svg aria-hidden="true" width="37" height="37" viewBox="0 0 48 48"><rect width="48" height="48" fill="#5943ed" rx="13"/><path d="M22 12H14Q11 12 11 15V22M26 36H34Q37 36 37 33V26M11 28L17 34M37 20L31 14" stroke="#fff" stroke-width="3.5" stroke-linecap="round" fill="none"/><path d="M24 15Q25 23 33 24Q25 25 24 33Q23 25 15 24Q23 23 24 15Z" fill="#ffde7d"/></svg>拾帧</div><small>0.4.0　·　本地使用手册</small>
+<nav aria-label="目录"><a href="#start">快速开始</a><a href="#record">有声录屏</a><a href="#review">回放裁剪</a><a href="#demo">试试对比</a><a href="#edit">标注键位</a><a href="#scroll">长截图</a><a href="#tasks">常用操作</a><a href="#privacy">隐私</a></nav>
 </header>
 <main>
 <div class="hero">
@@ -71,7 +71,7 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 <section id="start"><h2>选一个常用动作</h2>
 <p class="lead">前五组是首次使用的默认全局快捷键。打开拾帧后，主窗口和托盘菜单也能直接发起。</p>
 <div class="cards">
-<div class="card"><kbd>Ctrl + Shift + F1</kbd><h3>截图并标注</h3><p>拖出矩形，或单击高亮窗口。滚轮切换重叠的窗口。标完后按 Enter 复制，Ctrl + S 存 PNG，Ctrl + T 贴图。</p></div>
+<div class="card"><kbd>Ctrl + Shift + F1</kbd><h3>截图并标注</h3><p>拖出矩形，或单击高亮窗口。滚轮切换重叠的窗口。标完后按 Enter 复制，Ctrl + S 存 PNG，Ctrl + T 贴图。要同时保存和复制，按 Ctrl + Shift + S。</p></div>
 <div class="card"><kbd>Ctrl + Shift + F2</kbd><h3>松手就复制</h3><p>框好后直接粘贴到聊天框或文档。需要确认构图、遮住隐私时，用第一组按键进入编辑器。</p></div>
 <div class="card"><kbd>Ctrl + Shift + F3</kbd><h3>同一位置再截一次</h3><p>已有基准图会直接对比。没有时先框选一次。画面改变后再按一次，用 D 标红变化，F 定位细节。</p></div>
 <div class="card"><kbd>Ctrl + Shift + F4</kbd><h3>录屏和讲解</h3><p>框选区域，选择 MP4 和音源。开始后点画笔，右击画布回到原应用。<a href="#record">查看录制步骤</a></p></div>
@@ -86,9 +86,9 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 <figure><img src="docs/record-setup.png" alt="设置面板默认选中 MP4 和可用的系统声音，麦克风需要手动勾选"></figure>
 <div>
 <h3>1　选格式和声音</h3>
-<p>MP4 支持系统声音、麦克风、两者混合或静音。系统声音可能包含其他应用和通知。要录人声，请勾选「麦克风」。两路同时开时建议戴耳机。GIF 只保存画面。</p>
+<p>选 MP4，勾选要录的音源，再选具体设备。麦克风要手动开启。点「试音 3 秒」，说句话，看看两路电平，再点「回放」。试音只保留在内存里。系统声音可能包含通知，两路同时开时建议戴耳机。GIF 只保存画面。</p>
 <h3>2　选帧率和保存位置</h3>
-<p>MP4 可选 24、30 或 60 帧/秒。大范围录制优先用 24，普通演示用 30，快速动作用 60。点「更改」可另选位置。点「开始录制」后倒计时 2 秒。</p>
+<p>大画面优先选 24 帧/秒，普通演示选 30，快速动作可试 60。点「更改」另选保存位置。点「开始录制」后，拾帧先检查所选音源，检查时不会收音。随后用同尺寸空白画面检查编码器和文件写入，通过后倒计时 2 秒。</p>
 <h3>3　打开「画笔」，圈出重点</h3>
 <p>选颜色、线宽和工具，画错了按 E 擦除。点「操作」或右击画布，笔迹留在画面上，鼠标可以继续操作下面的应用。</p>
 </div></div>
@@ -98,7 +98,7 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 <tr><th>移动和修改</th><td>按 <kbd>V</kbd> 选中后拖动，拉端点或手柄调整形状。方向键微调，<kbd>Ctrl + D</kbd> 复制，<kbd>Delete</kbd> 删除。没有选中时，垃圾桶可清空可编辑的笔迹。<kbd>Ctrl + Z</kbd> 撤销，<kbd>Ctrl + Y</kbd> 重做。已经录下的帧不会改变。</td></tr>
 <tr><th>切换画笔</th><td>开始前可勾选「全局切换画笔」，只在这次录制中启用 <kbd>Ctrl + Shift + F6</kbd>。在原应用操作时也能切回画笔，再按一次回到原应用。若按键冲突，请使用控制条。</td></tr>
 <tr><th>暂停与继续</th><td>画面和声音一起暂停。可以暂停后准备好标注再继续。取消「指针」可隐藏视频里的鼠标，开启「指针光圈」可用圆环提示鼠标位置。</td></tr>
-<tr><th>停止与保存</th><td>点「停止」或按任一已启用的全局截图热键。保留历史时可在主窗口点「定位录屏」。遇到同名文件不会覆盖，请留意保存提示。</td></tr>
+<tr><th>停止与保存</th><td>点「停止」或按任一已启用的全局截图热键。开启历史时可在主窗口点「定位录屏」，MP4 还可以<a href="#review">回放和裁剪</a>。遇到同名文件不会覆盖，请留意保存提示。</td></tr>
 </tbody></table></div>
 <details open><summary>看 6.5 秒的标注成片</summary>
 <p>内置样图配合静音测试轨。先圈出太阳，加箭头、编号和说明，再用双框聚光强调两处重点，最后清空笔迹。</p>
@@ -118,14 +118,28 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 <figure><img src="docs/spotlight.png" alt="两个聚光框分别突出太阳和文字" loading="lazy"></figure>
 </details>
 <details><summary>在画面上写一句说明，修正错别字</summary>
-<p>选择文字工具，在控制条的文字框里输入一句话，再点击画面放置。按 Esc 取消输入。确认后会回到画笔。输入过程中，字母键不会切换工具。按 V 后双击已有文字可以纠正错字，Enter 应用，Esc 取消。</p>
+<p>选择文字工具，在控制条的文字框里输入一句话，再点击画面放置。按 Esc 取消输入。放不下的文字会留在输入框，点「适配文字」调整换行和字号。若仍然过长，可分成几段放置。输入过程中，字母键不会切换工具。按 V 后双击已有文字可以纠正错字，Enter 应用，Esc 取消。</p>
 <figure><img src="docs/record-text.png" alt="控制条文字输入框和放置提示" loading="lazy"></figure>
 <figure><img src="docs/record-edit.png" alt="双击已有标注后可修正文字" loading="lazy"></figure>
 </details>
+<details><summary>大画面怎么选编码器，小屏怎么找工具</summary>
+<p>本机 FFmpeg 支持 NVIDIA NVENC 时可选「优先显卡编码」。选区达到 600 万像素时默认尝试显卡，试编码失败后会尝试可用的软件编码。实际流畅度取决于电脑负载。</p>
+<figure><img src="docs/record-fast.png" alt="大画面录制设置中的帧率和优先显卡编码选项" loading="lazy"></figure>
+<p>控制条会按可用宽度换行。窄屏下，暂停、停止、静音和画笔仍然能直接点到。</p>
+<div class="record-grid"><figure><img src="docs/record-compact.png" alt="580 宽的录屏控制条" loading="lazy"></figure><figure><img src="docs/record-narrow.png" alt="360 宽的录屏控制条，画笔与混音分行排列" loading="lazy"></figure></div>
+</details>
 <details><summary>听不到声音、画面卡顿或画笔不可用</summary>
-<p>确认格式是 MP4，勾选了需要的音源，音量大于零且没有静音。麦克风要有可用的默认输入设备和桌面应用访问权限。更换设备后重新开始录制。遇到音源断开，程序会尝试保留视频，断开的音源用静音补齐。</p>
-<p>MP4 需要本机 FFmpeg 支持 libx264，有声录制还需要 AAC。控制条显示采样帧率，长时间提示「补帧中」时可缩小选区或降低目标帧率。实时画笔依赖 Windows 10 版本 2004 或更新系统的窗口捕获排除支持。</p>
+<p>确认选择了 MP4，选对了输入和播放设备，音量大于零且没有静音。麦克风需要桌面应用访问权限。音源断开后会用静音补齐，请停止并重新选择设备。可先用「试音 3 秒」检查。</p>
+<p>用完整的 FFmpeg 录 MP4，建议包含 libx264，有声录制还需要 AAC。长时间提示「负载高」时，可缩小选区或降低帧率。画面来不及更新时会延长上一帧。录制结束可查看采样帧数和画面保持占比。实时画笔依赖 Windows 10 版本 2004 或更新系统的窗口捕获排除支持。</p>
 </details></section>
+<section id="review"><h2>回看录屏，只留想分享的那一段</h2>
+<p class="lead">点主窗口「回放裁剪」打开刚录的 MP4。想选其他录屏，按住 Shift 点击。没有最近的 MP4 时会直接打开文件选择框。</p>
+<figure><img src="docs/record-review.png" alt="回放与裁剪，时间轴下方有可拖动的紫色选段和两个手柄" loading="lazy"><figcaption>拖动两端手柄，或把播放位置移到想要的画面，按 I 定起点、O 定终点。</figcaption></figure>
+<p>空格播放或暂停，左右键微调 0.1 秒，按住 Shift 每次调 1 秒。选好至少 0.1 秒，按 <kbd>Ctrl + S</kbd> 或点「另存选段」。导出会按选定帧率重新编码，保留首条音轨。取消「播放声音」只影响预览。导出时可取消，原片仍然保留。</p>
+<details><summary>中断的录制怎么找回</summary>
+<p>点「恢复录屏」，到原保存目录选 <code>Shizhen-*.partial.mp4</code>，再选一个新文件名。恢复后先检查结尾和声音，原片段仍在原处。最后一段可能丢失，过短或损坏严重的录制可能无法恢复。主动确认丢弃的录制和 GIF 不适用。</p>
+</details>
+</section>
 <section id="demo"><h2>试试前后对比</h2>
 <p class="lead">左边始终是原图。选下方任一模式，再左右拖动。差异图里的红色代表标注改变的像素。这里只用内置样图演示。</p>
 <div class="tour" role="group" aria-label="样图对比预览">
@@ -149,14 +163,15 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 <tr><th>选区和比例</th><td>按住 Shift 拖出正方形，右击退回上一步。<kbd>Q</kbd> 重新裁剪　<kbd>D</kbd> 填尺寸或选比例　<kbd>Ctrl + A</kbd> 整张　<kbd>Alt + R</kbd> 上次屏幕区域</td></tr>
 <tr><th>逐像素调整</th><td>方向键移动，按住 Shift 每次移动 10 像素。Ctrl 加方向键向外扩展对应边，再加 Shift 向内收缩。</td></tr>
 <tr><th>图形与线条</th><td><kbd>R</kbd> 矩形　<kbd>O</kbd> 椭圆　<kbd>A</kbd> 箭头　<kbd>S</kbd> 直线　按住 Shift 画正方形、正圆、水平线或 45° 斜线。</td></tr>
-<tr><th>说明和遮挡</th><td><kbd>P</kbd> 画笔　<kbd>H</kbd> 荧光笔　<kbd>J</kbd> 聚光　<kbd>N</kbd> 步骤　<kbd>T</kbd> 文字　<kbd>B</kbd> 马赛克　<kbd>M</kbd> 实色遮挡。文字输入时 Enter 提交，Shift + Enter 换行。</td></tr>
+<tr><th>说明和遮挡</th><td><kbd>P</kbd> 画笔　<kbd>H</kbd> 荧光笔　<kbd>J</kbd> 聚光　<kbd>N</kbd> 步骤　<kbd>T</kbd> 文字　<kbd>B</kbd> 马赛克　<kbd>M</kbd> 实色遮挡。文字输入时 Enter 提交，Shift + Enter 换行，Ctrl + Enter 适配选区。</td></tr>
 <tr><th>笔触和橡皮擦</th><td>直接点线宽圆点，也可以按 <kbd>[</kbd> / <kbd>]</kbd> 或 Ctrl 加滚轮微调。按 <kbd>E</kbd> 拖动擦除，整次拖动可一次撤销。橡皮擦会跳过实色遮挡和马赛克。</td></tr>
 <tr><th>修改标注</th><td><kbd>V</kbd> 选择并拖动。选中图形可拉手柄，双击文字可修改。<kbd>Ctrl + D</kbd> 复制标注　<kbd>Delete</kbd> 删除　<kbd>Ctrl + Z / Y</kbd> 撤销或重做。</td></tr>
 <tr><th>取色和放大</th><td>按住 Alt 移动鼠标查看像素和坐标。<kbd>C</kbd> 复制当前位置的 HEX 色值，<kbd>I</kbd> 进入单击取色。</td></tr>
 <tr><th>看长图或文件</th><td>滚轮缩放，中键拖动或按住空格拖动平移。<kbd>Ctrl + 1</kbd> 原始像素　<kbd>Ctrl + 0</kbd> 适合窗口。也可单击尺寸旁的缩放百分比切换。</td></tr>
 <tr><th>检查成图</th><td><kbd>F</kbd> 进入预览。用 <kbd>←</kbd> <kbd>→</kbd> 逐处检查手动画的遮挡，<kbd>Esc</kbd> 或 <kbd>F</kbd> 返回编辑。预览时复制、保存或贴图都使用完整选区。</td></tr>
-<tr><th>结束或取消</th><td><kbd>Enter</kbd> 复制　<kbd>Ctrl + S</kbd> 保存　<kbd>Ctrl + T</kbd> 贴图。<kbd>Esc</kbd> 优先取消当前动作，再次按可退出。</td></tr>
+<tr><th>结束或取消</th><td><kbd>Enter</kbd> 复制　<kbd>Ctrl + S</kbd> 保存　<kbd>Ctrl + Shift + S</kbd> 保存并复制　<kbd>Ctrl + T</kbd> 贴图。<kbd>Esc</kbd> 优先取消当前动作，再次按可退出。</td></tr>
 </tbody></table></div>
+<p>按住 Shift 点「保存」也能先存 PNG 再复制。若复制失败，已保存的文件仍在。关掉未导出的长截图、拼图或修改过的图片时，可以先保存、放弃或返回编辑。取消另存会保留当前编辑。</p>
 <h3>分享前，再看一眼将要发出去的图</h3>
 <p>点尺寸旁边的「预览」。上方显示导出尺寸，下方可以逐处定位遮挡。滚轮放大，拖动平移，点百分比看原始像素。透明区域会露出棋盘格，导出的 PNG 仍然透明。</p>
 <figure><img src="docs/check-ready.png" alt="一张虚构的徒步订单，参加人和入场码已用实色框遮挡" loading="lazy"><figcaption>预览只显示裁好的结果。左右键检查手动画出的遮挡，不会自动查找遗漏的信息。</figcaption></figure>
@@ -172,18 +187,23 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 <h3>1　先定方向</h3>
 <p>通常向下滚动。截宽表格时，在第一段拼接前点「改向右」，然后在原应用里向右滚动。窄而扁的选区可能直接进入横向模式。</p>
 <h3>2　留出重叠</h3>
-<p>手动缓慢滚动，每次尽量留一半原画面。点「预览」查看全图和最近接缝。系统无法排除控制条时不显示预览入口。</p>
+<p>每次滚动少于半屏，尽量保留行号等能区分内容的线索。点「预览」看全图和最近接缝。拖动左侧缩略图，右侧按原始像素显示细节，双击左图返回接缝。系统无法排除控制条时不显示预览入口。</p>
 <h3>3　接错了就撤回</h3>
 <p>点「撤回」退掉最后一段并暂停，滚回原位置再点「继续」。控制条获得焦点时也可以按 Ctrl + Z 撤回一段。点「完成」后按 Ctrl + S 存图。</p>
 </div>
 <figure><img src="docs/scroll-preview.png" alt="八段长截图的缩略图和最近接缝局部" loading="lazy"><figcaption>只预览已经确认的内容。反向滚动或匹配不确定时保留已拼好的部分。</figcaption></figure>
 </div>
+<details><summary>检查重复表格是否跳行</summary>
+<p>这张合成订单表中，多行文字相同。拖动左侧缩略图，沿编号检查接缝上下有没有漏行、重行。没有重叠且内容完全重复时，程序可能无法判断实际距离。</p>
+<figure><img src="docs/scroll-inspect.png" alt="左图拖动定位，右边按原始像素查看所选局部" loading="lazy"></figure>
+<figure><img src="docs/order-join.png" width="480" alt="两次截取的重复订单表，按顺序拼成 550 像素高的长图" loading="lazy"></figure>
+</details>
 <details><summary>看 560 × 1280 的实际拼接结果</summary>
 <p>这张图来自包含中文、插图和固定标题的合成测试页。多次滚动后，页首和页尾各保留一次。</p>
 <figure><img src="docs/scroll-example.png" width="560" alt="从八段视图合成的操作笔记长页" loading="lazy"></figure>
 </details>
 <details><summary>控制条提示未接上怎么办</summary>
-<p>往回退一点，再慢慢滚动。重复行、整块空白或动态内容可能无法对齐。此时可点「完成」保留已确认的部分，再分段截图，用横向或纵向拼图合并。</p>
+<p>往回退一点，再慢慢滚动。点「完成」会核对最后一段。若提示末段未接上，可退回一小段后点「继续」重试。再点一次「完成」只保留已确认的部分。重复行、整块空白或动画难以对齐时，可分段截图，再用拼图合并。</p>
 <figure><img src="docs/scroll-right.png" alt="向右滚动模式，可以改向下" loading="lazy"><figcaption>开始拼接前可以切换方向。</figcaption></figure>
 <figure><img src="docs/scroll-bar.png" alt="第一段拼接成功后显示撤回" loading="lazy"><figcaption>拼接后可以撤回最后一段。</figcaption></figure>
 </details>
@@ -222,14 +242,14 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 </section>
 <section id="privacy"><h2>图片和录屏保留在哪里</h2>
 <div class="table"><table aria-label="数据处理"><tbody>
-<tr><th>录屏文件</th><td>成片保存到你确认的文件夹，录音混入视频，不单独保存原始音频。清空记录会移除最近录屏的定位入口。录屏会重新抓取选区，预设的遮挡和马赛克会转为固定黑块。请先移走隐私内容，并确认参与者同意录音。</td></tr>
+<tr><th>录屏文件</th><td>成片保存到你确认的文件夹，录音混入视频，不单独保存原始音频。意外中断可能在同一目录留下带声音和画面的临时文件。清空记录只移除最近录屏的定位入口，恢复、裁剪均另存新文件。录屏会重新抓取选区，预设的遮挡和马赛克会转为固定黑块。请先移走隐私内容，并确认参与者同意录音。</td></tr>
 <tr><th>本次截图</th><td>最近图片只留在程序内存，最多 12 张，大图会减少数量。右键移除单张，点「清空」移除历史、已关贴图和对比基准。退出前请保存要保留的图片。</td></tr>
 <tr><th>关闭历史后</th><td>发起同区对比仍会临时保留基准，打开的贴图会继续显示。点击「清空」不会删除已保存文件或清空系统剪贴板。</td></tr>
 <tr><th>分享前</th><td>保存为 PNG 后，标注和图像合为一层。编辑器里的撤销记录不会写入图片。从磁盘打开 PNG 时只能新增标注。复制的内容由系统和接收应用管理。</td></tr>
 </tbody></table></div>
 </section>
 </main>
-<footer><a href="#top">回到顶部 ↑</a>拾帧 0.3.0　·　MIT 许可　·　本手册可离线阅读</footer>
+<footer><a href="#top">回到顶部 ↑</a>拾帧 0.4.0　·　MIT 许可　·　本手册可离线阅读</footer>
 <script>const slider=document.querySelector('#slider');function sync(){document.querySelector('.tour').style.setProperty('--cut',slider.value+'%');document.querySelector('#readout').textContent=slider.value+'%'}slider.addEventListener('input',sync);document.querySelector('#middle').addEventListener('click',()=>{slider.value='50';sync();slider.focus()});sync()</script>
 </body>
 </html>

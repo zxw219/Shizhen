@@ -40,7 +40,8 @@ namespace Shizhen
                 var brush=Paint(hex);
                 var circle=new Ellipse { Fill=brush,Stroke=Quiet,Width=17,Height=17 };
                 var b=Button("颜色 "+hex,circle,()=>{ board.SetStyle(brush.Color,board.Weight); if(board.Focusable) board.Focus(); });
-                b.Width=compact?22:28; b.Height=30;
+                b.Width=28; b.Height=30;
+                if(compact) b.Margin=new Thickness(0,1,0,1);
                 swatches.Add(brush.Color,circle);
                 colors.Children.Add(b);
             }
@@ -49,7 +50,8 @@ namespace Shizhen
                 int value=px;
                 var dot=new Ellipse { Width=px+1,Height=px+1,Fill=White };
                 var b=Button(px+" px",dot,()=>{ board.SetStyle(board.Color,value); if(board.Focusable) board.Focus(); });
-                b.Width=compact?25:30; b.Height=30;
+                b.Width=compact?28:30; b.Height=30;
+                if(compact) b.Margin=new Thickness(0,1,0,1);
                 widths.Add(px,b); sizes.Children.Add(b);
             }
             sizes.Children.Add(selected);
