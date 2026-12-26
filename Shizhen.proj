@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <Framework>$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319</Framework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Source Include="src\*.cs" />
+    <Resource Include="src\Controls.xaml"><LogicalName>Shizhen.Controls.xaml</LogicalName></Resource>
+    <Test Include="tests\*.cs" />
+    <Reference Include="$(Framework)\WPF\PresentationCore.dll;$(Framework)\WPF\PresentationFramework.dll;$(Framework)\WPF\WindowsBase.dll" />
+    <Reference Include="$(Framework)\System.Xaml.dll;$(Framework)\System.Drawing.dll;$(Framework)\System.Windows.Forms.dll" />
+  </ItemGroup>
+
+  <Target Name="Build">
+    <Error Condition="!Exists('$(Framework)\csc.exe')" Text="Use 64-bit Windows 10 or 11 with .NET Framework 4.8." />
+    <MakeDir Directories="build" />
+    <Csc ToolPath="$(Framework)" Sources="@(Source);tools\Icon.cs" References="@(Reference)" Resources="@(Resource)"
+         NoLogo="true" CodePage="65001" Platform="x64" Optimize="true" WarningLevel="4" TreatWarningsAsErrors="true"
+         Win32Manifest="app.manifest" MainEntryPoint="Shizhen.IconFile" TargetType="exe" OutputAssembly="build\Icon.exe" />
+    <Exec Command="build\Icon.exe build\Shizhen.ico" />
+    <Csc ToolPath="$(Framework)" Sources="@(Source)" References="@(Reference)" Resources="@(Resource)"
+         NoLogo="true" CodePage="65001" Platform="x64" Optimize="true" WarningLevel="4" TreatWarningsAsErrors="true"
+         Win32Manifest="app.manifest" Win32Icon="build\Shizhen.ico" TargetType="winexe" OutputAssembly="build\Shizhen.exe" />
+    <Message Importance="high" Text="Built build\Shizhen.exe" />
+  </Target>
+
+  <Target Name="BuildTests" DependsOnTargets="Build">
+    <Csc ToolPath="$(Framework)" Sources="@(Source);@(Test)" References="@(Reference)" Resources="@(Resource)"
+         NoLogo="true" CodePage="65001" Platform="x64" Optimize="true" WarningLevel="4" TreatWarningsAsErrors="true"
+         Win32Manifest="app.manifest" MainEntryPoint="Shizhen.Smoke" TargetType="exe" OutputAssembly="build\Smoke.exe" />
+  </Target>
+
+  <Target Name="Test" DependsOnTargets="BuildTests">
+    <Exec Command="build\Smoke.exe" />
+  </Target>
+</Project>
