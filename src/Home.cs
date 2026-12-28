@@ -18,10 +18,13 @@ namespace Shizhen
     internal partial class Home
     {
         readonly List<CaptureRecord> recent = new List<CaptureRecord>();
+        readonly Stack<Action> removed=new Stack<Action>();
+        System.Windows.Threading.DispatcherTimer removalTimer;
         readonly List<Pin> pins = new List<Pin>();
         internal readonly List<BitmapSource> picked=new List<BitmapSource>();
         bool selecting;
-        readonly bool[] bound = new bool[Options.Commands.Length];
+        Hotkeys hotkeys;
+        OptionsWindow settings;
         BitmapSource baseline, closedPin;
         List<Rect> shields=new List<Rect>();
         Rect sameArea = Rect.Empty;
@@ -42,15 +45,21 @@ namespace Shizhen
             SourceInitialized += (s,e) => {
                 handle = new WindowInteropHelper(this).Handle;
                 HwndSource.FromHwnd(handle).AddHook(Hotkey);
-                Tray();
                 try
                 {
                     preferences=Options.Read(Options.PathName);
                     savedOptions=File.Exists(Options.PathName);
                 }
                 catch (Exception) { preferences.Private=true; Notice("设置读取失败，已暂时关闭历史并使用默认快捷键。"); }
-                Bind();
-                RenderHistory();
+                hotkeys=new Hotkeys((id,flags,code)=>Local.RegisterHotKey(handle,id,flags,code),
+                    id=>Local.UnregisterHotKey(handle,id));
+                RegisterShortcuts();
+                if(preferences.Private) RenderHistory();
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,
+                    new Action(()=>{ if(!closing) Tray(); }));
+            };
+            Activated+=(s,e)=>{
+                if(CanLaunch && retryKeys.Visibility==Visibility.Visible) RegisterShortcuts();
             };
             AllowDrop = true;
             DragOver += (s,e) => {
@@ -66,7 +75,8 @@ namespace Shizhen
                 if (!CanLaunch) return;
                 if (Keyboard.Modifiers == ModifierKeys.Control)
                 {
-                    if(e.Key==Key.A && recent.Count>=2) { SelectAll(); e.Handled=true; }
+                    if(e.Key==Key.Z && removed.Count!=0) { if(!e.IsRepeat) UndoRemoval(); e.Handled=true; }
+                    if(e.Key==Key.A && recent.Count>0) { SelectAll(); e.Handled=true; }
                     if(!selecting && recent.Count>0)
                     {
                         if(e.Key==Key.C) { Recopy(recent[0].Picture); e.Handled=true; }
@@ -75,9 +85,20 @@ namespace Shizhen
                     if (e.Key == Key.V) { Paste(); e.Handled=true; }
                     if (e.Key == Key.T) { Paste(true); e.Handled=true; }
                     if (e.Key == Key.O) { Open(); e.Handled=true; }
+                    if (e.Key == Key.OemComma && !e.IsRepeat) { Preferences(); e.Handled=true; }
+                }
+                if(e.Key==Key.Delete && Keyboard.Modifiers==ModifierKeys.None && !e.IsRepeat)
+                {
+                    if(selecting) RemoveRecent(null);
+                    else
+                    {
+                        var cards=thumbnails.Children.Cast<Border>();
+                        var card=cards.FirstOrDefault(c=>c.IsMouseOver) ?? cards.FirstOrDefault(c=>c.IsKeyboardFocusWithin);
+                        if(card!=null) RemoveRecent(((CaptureRecord)card.Tag).Picture);
+                    }
+                    e.Handled=true;
                 }
                 if(e.Key==Key.Escape) { if(selecting) ToggleSelection(); else Hide(); e.Handled=true; }
-                if (e.Key == Key.F1 && Keyboard.Modifiers == ModifierKeys.None) { Preferences(); e.Handled=true; }
             };
             StateChanged += (s,e) => { if (WindowState==WindowState.Minimized) Hide(); };
             Closing += (s,e) => {
@@ -90,9 +111,9 @@ namespace Shizhen
                     MessageBox.Show(this,"退出后会清空本次截图和贴图。已保存的文件不受影响。\n要退出吗？", "退出拾帧",
                         MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No) != MessageBoxResult.Yes)
                 { e.Cancel=true; return; }
-                closing=true; CancelDelay();
+                closing=true; CancelDelay(); ExpireRemovals();
                 foreach (Pin p in pins.ToArray()) p.Close();
-                Unbind();
+                if(hotkeys!=null) hotkeys.Close();
                 if (tray!=null) { tray.Visible=false; tray.ContextMenuStrip.Dispose(); tray.Dispose(); }
                 if (icon!=null) icon.Dispose();
             };
@@ -145,54 +166,44 @@ namespace Shizhen
             release.Visibility = pins.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
 
-        void Unbind()
+        void RegisterShortcuts()
         {
-            for (int i = 0; i < bound.Length; ++i)
-                if (bound[i]) { Local.UnregisterHotKey(handle, 101+i); bound[i]=false; }
+            hotkeys.Apply(preferences,delegate{},true);
+            UpdateShortcuts();
         }
 
-        string CheckBindings(Options draft)
+        void UpdateShortcuts()
         {
-            for(int i=0;i<bound.Length;i++)
+            string conflict=null;
+            for(int i=0;i<keys.Length;i++)
             {
-                if(!draft.Enabled(i)) continue;
-                bool ours=false;
-                for(int j=0;j<bound.Length;j++)
-                    if(bound[j] && preferences.Flags(j)==draft.Flags(i) && preferences.Code(j)==draft.Code(i)) ours=true;
-                if(ours) continue;
-                if(!Local.RegisterHotKey(handle,190,draft.Flags(i),draft.Code(i)))
-                    return Options.Commands[i]+" 的 "+draft.Label(i)+" 已被占用，请换一组。";
-                Local.UnregisterHotKey(handle,190);
+                bool blocked=preferences.Enabled(i) && !hotkeys.Bound(i);
+                keys[i].Text=preferences.Label(i)+(blocked?" 已占用":"");
+                keys[i].ToolTip=keys[i].Text;
+                if(blocked && conflict==null) conflict=preferences.Label(i);
             }
-            return "";
+            if(conflict!=null) Notice(conflict+" 被占用，释放后重试或点右上角改键。");
+            else if(retryKeys.Visibility==Visibility.Visible) Notice("快捷键已可用。");
+            retryKeys.Visibility=conflict==null?Visibility.Collapsed:Visibility.Visible;
         }
 
-        void Bind()
+        IntPtr Hotkey(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled)
         {
-            Unbind();
-            bool conflict=false;
-            for (int i=0; i<bound.Length; ++i)
+            if(msg!=0x312 || hotkeys==null) return IntPtr.Zero;
+            int index=hotkeys.Command(w.ToInt32(),l.ToInt64());
+            if(index<0) return IntPtr.Zero;
+            handled=true;
+            if(settings!=null)
             {
-                bool enabled=preferences.Enabled(i);
-                bound[i]=enabled && Local.RegisterHotKey(handle,101+i,preferences.Flags(i),preferences.Code(i));
-                keys[i].Text=enabled && !bound[i] ? "快捷键被占用" : preferences.Label(i);
-                if (enabled && !bound[i]) conflict=true;
+                // RegisterHotKey consumes our existing chords before WPF sees PreviewKeyDown.
+                if(settings.IsActive) settings.RecordExisting(preferences.Prefix[index],preferences.Key[index]);
             }
-            if (conflict) Notice("部分快捷键被占用，请在「快捷键」中切换组合。");
-        }
-
-        IntPtr Hotkey(IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled)
-        {
-            if (msg == 0x312 && w.ToInt32()>=101 && w.ToInt32()<101+bound.Length)
-            {
-                handled = true;
-                var job = (Job)(w.ToInt32()-101);
-                Dispatcher.BeginInvoke(new Action(() => {
-                    if (live!=null) live.Finish();
-                    else if (waiting!=null) CancelDelay();
-                    else if (CanLaunch) BeginCapture(job,0);
+            else if(live!=null || waiting!=null || CanLaunch)
+                Dispatcher.BeginInvoke(new Action(()=>{
+                    if(live!=null) live.Finish();
+                    else if(waiting!=null) CancelDelay();
+                    else if(CanLaunch) BeginCapture((Job)index,0,fromHotkey:true);
                 }));
-            }
             return IntPtr.Zero;
         }
 
@@ -225,7 +236,7 @@ namespace Shizhen
             }
         }
 
-        async void BeginCapture(Job job, int delaySeconds, bool fromMenu=false)
+        async void BeginCapture(Job job, int delaySeconds, bool fromMenu=false, bool fromHotkey=false)
         {
             if (!CanLaunch) return;
             busy = true;
@@ -266,10 +277,18 @@ namespace Shizhen
                     if(Local.DwmFlush()!=0) await Task.Delay(100);
                 }
                 if (closing) return;
+                // Resolve snap targets during the image transfer. Capture immediately on the
+                // calling thread so scheduling a worker can never change which frame is frozen.
+                var windows=compare?null:Task.Run(()=>Local.Candidates(bounds));
                 var shot = Local.Capture(bounds);
+                if(compare) Compare(recorded,Photos.MatchCovers(shot,shields),shields.Count>0);
+                else
+                {
+                    bool copied=ShowEditor(shot,bounds,job,windows:windows);
+                    // Leave the paste destination in front after a successful global shortcut.
+                    if(fromHotkey && copied) prior=false;
+                }
                 opened=true;
-                if (compare) Compare(recorded,Photos.MatchCovers(shot,shields),shields.Count>0);
-                else ShowEditor(shot,bounds,job);
             }
             catch (OperationCanceledException) { if (!closing) Notice("已取消延时截图。"); }
             catch (Exception ex) { Local.Error(this,ex); }
@@ -284,18 +303,31 @@ namespace Shizhen
             }
         }
 
-        void ShowEditor(BitmapSource image, Rect display, Job job,bool generated=false)
+        bool ShowEditor(BitmapSource image, Rect display, Job job,bool generated=false,Task<List<Rect>> windows=null)
         {
+            bool copied=false;
             var record=display.IsEmpty ? recent.Find(r=>r.Picture==image) : null;
             var editor = record==null ? new Editor(image,display,job,generated:generated) :
                 new Editor(record.Background,display,job,record.Marks);
             if (!display.IsEmpty)
             {
                 editor.LastArea=sameArea;
-                editor.DetectWindows();
+                // Snapping is optional. A slow window list must never hold up free selection.
+                if(windows!=null) editor.Loaded+=async (s,e)=>{
+                    List<Rect> targets;
+                    try { targets=await windows; }
+                    catch(Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine(ex);
+                        if(editor.IsVisible) Notice("暂时无法吸附窗口，请拖动框选。");
+                        return;
+                    }
+                    if(editor.IsVisible) editor.SetWindows(targets);
+                };
             }
             editor.ColorCopied=hex=>status.Text="已复制色值  "+hex;
             editor.Output = (photo,mode,area) => {
+                copied=mode==Finish.Copy || mode==Finish.SaveCopy;
                 if (mode==Finish.Pin || mode==Finish.Trace) PinPhoto(photo,mode==Finish.Trace ? area : Rect.Empty);
                 if (!area.IsEmpty && (!preferences.Private || mode==Finish.Compare))
                 {
@@ -314,12 +346,13 @@ namespace Shizhen
                 var strip = new CaptureStrip(editor.LiveArea,editor.MovieSettings);
                 live=strip;
                 try { strip.ShowDialog(); } finally { live=null; }
-                if (strip.Failure!=null) { Local.Error(this,strip.Failure); return; }
+                if (strip.Failure!=null) { Local.Error(this,strip.Failure); return false; }
                 if (strip.Saved) SavedMovie(editor.MovieSettings.Path,strip,editor.MovieSettings.Rate);
                 if (!String.IsNullOrEmpty(strip.Warning)) MessageBox.Show(strip.Warning,strip.Title,MessageBoxButton.OK,MessageBoxImage.Warning);
-                if (strip.Result!=null) ShowEditor(strip.Result,Rect.Empty,Job.Edit,true);
+                if (strip.Result!=null) copied=ShowEditor(strip.Result,Rect.Empty,Job.Edit,true);
             }
             if (job==Job.Compare && baseline!=null) RenderHistory();
+            return copied;
         }
 
         void Edit(BitmapSource image,bool generated=false)
@@ -352,6 +385,8 @@ namespace Shizhen
 
         internal void Remember(CaptureRecord record)
         {
+            // A new item may evict an older one. Never resurrect an evicted record via undo.
+            ExpireRemovals();
             if (preferences.Private) { RenderHistory(); return; }
             recent.RemoveAll(r=>r.Picture==record.Picture);
             recent.Insert(0,record);
@@ -459,8 +494,9 @@ namespace Shizhen
             reveal.Visibility=Visibility.Collapsed;
         }
 
-        void Forget()
+        internal void Forget()
         {
+            ExpireRemovals();
             ForgetMovie();
             recent.Clear();
             baseline = closedPin = null; shields.Clear();
@@ -490,15 +526,55 @@ namespace Shizhen
             finally { busy=false; }
         }
 
-        void RemoveRecent(BitmapSource photo)
+        internal void RemoveRecent(BitmapSource photo)
         {
-            if (!CanLaunch) return;
-            if(MessageBox.Show(this,"从本次记录移除这张图？如果它也是对比基准，会同时清空基准。已保存的文件和贴图不受影响。",
-                "移除一张图片",MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK) return;
-            recent.RemoveAll(r=>r.Picture==photo);
-            if (closedPin==photo) closedPin=null;
-            if (baseline==photo) { baseline=null; shields.Clear(); sameArea=Rect.Empty; }
-            ResetFooter(); RenderHistory();
+            if(!CanLaunch || preferences.Private || photo==null && (!selecting || picked.Count==0)) return;
+            // At most 12 references, including the editable marks. No extra pixel buffers.
+            var before=recent.ToArray();
+            Func<BitmapSource,bool> matches=p=>photo==null?picked.Contains(p):p==photo;
+            int n=recent.RemoveAll(item=>matches(item.Picture));
+            if(n==0) return;
+            var oldPin=matches(closedPin)?closedPin:null;
+            var oldBaseline=matches(baseline)?baseline:null;
+            var area=sameArea;
+            var masks=shields;
+            if(oldPin!=null) closedPin=null;
+            if(oldBaseline!=null) { baseline=null; shields=new List<Rect>(); sameArea=Rect.Empty; }
+            removed.Push(()=>{
+                recent.Clear();
+                recent.AddRange(before);
+                if(closedPin==null) closedPin=oldPin;
+                if(oldBaseline!=null && baseline==null) { baseline=oldBaseline; shields=masks; sameArea=area; }
+            });
+            if(removalTimer==null)
+            {
+                removalTimer=new System.Windows.Threading.DispatcherTimer {Interval=TimeSpan.FromSeconds(10)};
+                removalTimer.Tick+=(s,e)=>ExpireRemovals();
+            }
+            removalTimer.Stop(); removalTimer.Start();
+            selecting=false; picked.Clear();
+            ResetFooter(); RenderHistory(false);
+            Notice("已移除 "+n+" 张记录，文件和贴图已保留。");
+        }
+
+        internal void UndoRemoval()
+        {
+            if(!CanLaunch || preferences.Private || removed.Count==0) return;
+            removed.Pop()();
+            removalTimer.Stop();
+            if(removed.Count!=0) removalTimer.Start();
+            selecting=false; picked.Clear();
+            ResetFooter(); RenderHistory(false);
+            Notice("已恢复刚移除的记录。");
+        }
+
+        internal void ExpireRemovals()
+        {
+            if(removed.Count==0) return;
+            removalTimer.Stop();
+            removed.Clear();
+            undoRemoval.Visibility=Visibility.Collapsed;
+            UpdateClear();
         }
 
         void PinPhoto(BitmapSource photo) { PinPhoto(photo,Rect.Empty); }
@@ -590,7 +666,7 @@ namespace Shizhen
 
         internal void SelectAll()
         {
-            if(recent.Count<2) return;
+            if(recent.Count==0) return;
             selecting=true;
             picked.Clear();
             picked.AddRange(recent.Select(item=>item.Picture).Reverse());
@@ -651,22 +727,24 @@ namespace Shizhen
         void Preferences()
         {
             if (!CanLaunch) return;
-            var dialog=new OptionsWindow(preferences,savedOptions){ Owner=this,CheckBindings=CheckBindings };
             busy=true;
             try
             {
-                if (dialog.ShowDialog()!=true) return;
-                if (dialog.Persist) dialog.Value.Write(Options.PathName);
-                else if (savedOptions) File.Delete(Options.PathName);
-                savedOptions=dialog.Persist;
-                preferences=dialog.Value;
+                settings=new OptionsWindow(preferences,savedOptions,hotkeys) { Owner=this };
+                settings.SaveSettings=(next,keep)=>{
+                    if(keep) next.Write(Options.PathName);
+                    else if(savedOptions) File.Delete(Options.PathName);
+                };
+                if(settings.ShowDialog()!=true) return;
+                savedOptions=settings.Persist;
+                preferences=settings.Value;
                 if (preferences.Private) Forget();
                 else RenderHistory();
                 Notice(savedOptions?"已记住设置。":"本次运行已应用设置。");
-                Bind();
+                UpdateShortcuts();
             }
             catch(Exception ex) { Local.Error(this,ex); }
-            finally { busy=false; }
+            finally { settings=null; busy=false; }
         }
     }
 }

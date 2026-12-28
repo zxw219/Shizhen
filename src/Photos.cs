@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.MemoryMappedFiles;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
@@ -127,11 +128,34 @@ namespace Shizhen
         static BitmapSource Detached(BitmapSource source,Int32Rect region)
         {
             int stride=region.Width*4;
+            if(source.Format==PixelFormats.Bgr32 && LargeSurface(region.Width,region.Height))
+                return OpaqueSurface(region.Width,region.Height,(p,row)=>source.CopyPixels(region,p,row*region.Height,row));
             var data=new byte[stride*region.Height];
             source.CopyPixels(region,data,stride,0);
             var clean=BitmapSource.Create(region.Width,region.Height,96,96,source.Format,null,data,stride);
             clean.Freeze();
             return clean;
+        }
+
+        // Small images are cheaper to copy. A 4K capture otherwise needs a second 32 MiB
+        // array on the large object heap just to transfer the same pixels to WPF.
+        internal static bool LargeSurface(int w,int h) { return (long)w*h>=512*512; }
+
+        internal static BitmapSource OpaqueSurface(int w,int h,Action<IntPtr,int> write)
+        {
+            Check(w,h);
+            int stride=w*4;
+            using(var section=MemoryMappedFile.CreateNew(null,stride*h))
+            {
+                // The mapping has no name or file. End the only writable view before WPF
+                // takes its own read-only view. Both handles stay alive through their calls.
+                using(var view=section.CreateViewAccessor())
+                    write(view.SafeMemoryMappedViewHandle.DangerousGetHandle(),stride);
+                var image=System.Windows.Interop.Imaging.CreateBitmapSourceFromMemorySection(
+                    section.SafeMemoryMappedFileHandle.DangerousGetHandle(),w,h,PixelFormats.Bgr32,stride,0);
+                image.Freeze();
+                return image;
+            }
         }
 
         public static BitmapSource Render(int w, int h, Action<DrawingContext> paint)

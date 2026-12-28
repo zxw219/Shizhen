@@ -15,6 +15,9 @@ namespace Shizhen
         readonly BitmapSource image;
         readonly bool desktop;
         readonly Rect area;
+        readonly SelectionLayer selection;
+        Rect background=Rect.Empty;
+        bool frameChanged;
         History history;
         Page pending;
         Gesture gesture;
@@ -36,7 +39,7 @@ namespace Shizhen
         public double Weight = 4;
         public double ToolbarWidth;
         public bool Pick, Crop;
-        public List<Rect> Windows = new List<Rect>();
+        public readonly List<Rect> Windows = new List<Rect>();
         internal Rect[] Masks=new Rect[0];
         Rect hover = Rect.Empty;
         Point? cycledAt;
@@ -63,6 +66,7 @@ namespace Shizhen
             image = pixels;
             this.desktop = desktop;
             area = extent;
+            if(desktop && pixels!=null) AddVisualChild(selection=new SelectionLayer());
             history = new History(new Page(desktop && pixels!=null ? Rect.Empty : area));
             Focusable = true;
             Cursor = desktop ? Cursors.Cross : Cursors.Arrow;
@@ -76,7 +80,8 @@ namespace Shizhen
         public Point ImagePoint(Point p)
         {
             Vector v = (p - origin) / scale;
-            return Layout.Limit(new Point(Math.Round(v.X), Math.Round(v.Y)), area);
+            var pixel=new Point(Math.Round(v.X),Math.Round(v.Y));
+            return area.Contains(pixel)?pixel:Layout.Limit(pixel,area);
         }
 
         void UpdateView()
@@ -97,7 +102,36 @@ namespace Shizhen
             Refresh();
         }
 
-        public void Refresh() { InvalidateVisual(); Changed(); }
+        protected override int VisualChildrenCount { get { return selection==null?0:1; } }
+        protected override Visual GetVisualChild(int index)
+        {
+            if(index!=0 || selection==null) throw new ArgumentOutOfRangeException("index");
+            return selection;
+        }
+
+        bool Bare { get { return selection!=null && Current.Items.Count==0; } }
+        bool ShowGrips { get { return Ready && !Busy && !Pick && !Crop && Tool==Tool.Pointer; } }
+        Rect VisibleFrame { get { return !Ready && !Busy?hover:Current.Frame; } }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            if(Bare)
+            {
+                var frame=VisibleFrame;
+                selection.Update(View(area),frame.IsEmpty?frame:View(frame),ShowGrips);
+            }
+            else if(selection!=null) selection.Clear();
+            if(frameChanged) { frameChanged=false; Changed(); }
+            return size;
+        }
+
+        void Redraw()
+        {
+            if(Bare && background==View(area)) InvalidateArrange();
+            else InvalidateVisual();
+        }
+
+        public void Refresh() { frameChanged=false; Redraw(); Changed(); }
 
         public void ResetView()
         {
@@ -150,6 +184,15 @@ namespace Shizhen
 
         protected override void OnRender(DrawingContext dc)
         {
+            if(Bare)
+            {
+                background=View(area);
+                if(image.Format!=PixelFormats.Bgr32 || background!=new Rect(RenderSize))
+                    dc.DrawRectangle(Ui.Dark,null,new Rect(RenderSize));
+                dc.DrawImage(image,background);
+                return;
+            }
+            background=Rect.Empty;
             dc.DrawRectangle(image==null ? Brushes.Transparent : Ui.Dark, null, new Rect(RenderSize));
             dc.PushTransform(new TranslateTransform(origin.X, origin.Y));
             dc.PushTransform(new ScaleTransform(scale, scale));
@@ -165,36 +208,14 @@ namespace Shizhen
                 return;
             }
             Photos.Draw(dc, image, page);
-            Rect frame = page.Frame.IsEmpty && !Busy ? hover : page.Frame;
-            var shade = new SolidColorBrush(Color.FromArgb(135, 12, 15, 35));
-            if (frame.IsEmpty)
-            {
-                dc.DrawRectangle(shade, null, area);
-            }
-            else
-            {
-                dc.DrawRectangle(shade, null, new Rect(0, 0, area.Width, frame.Y));
-                dc.DrawRectangle(shade, null, new Rect(0, frame.Y, frame.X, frame.Height));
-                dc.DrawRectangle(shade, null, new Rect(frame.Right, frame.Y, area.Width - frame.Right, frame.Height));
-                dc.DrawRectangle(shade, null, new Rect(0, frame.Bottom, area.Width, area.Height - frame.Bottom));
-            }
+            Rect frame = VisibleFrame;
+            SelectionLayer.Dim(dc,area,frame);
             dc.Pop(); dc.Pop(); dc.Pop();
             if (frame.IsEmpty) return;
             Rect box = View(frame);
-            var pen = new Pen(Ui.Paint("#655EFF"), 2);
-            dc.DrawRectangle(null, new Pen(Brushes.White, 3), box);
-            dc.DrawRectangle(null, pen, box);
-            if (Ready && !Busy && !Pick && !Crop && Tool == Tool.Pointer)
-            {
-                foreach (double x in new[] {0.0,.5,1.0})
-                    foreach (double y in new[] {0.0,.5,1.0})
-                    {
-                        if (x == .5 && y == .5) continue;
-                        if ((x == .5 && box.Width < 40) || (y == .5 && box.Height < 40)) continue;
-                        dc.DrawRoundedRectangle(Brushes.White, pen,
-                            new Rect(box.X + x * box.Width - 3.5, box.Y + y * box.Height - 3.5, 7, 7), 2, 2);
-                    }
-            }
+            dc.DrawRectangle(null,SelectionLayer.Rim,box);
+            dc.DrawRectangle(null,SelectionLayer.Edge,box);
+            if(ShowGrips) SelectionLayer.Handles(dc,box);
             DrawSelection(dc,page);
         }
 
@@ -294,7 +315,7 @@ namespace Shizhen
             Rect target=Rect.Empty;
             foreach(Rect window in Windows)
                 if(window.Contains(p)) { target=window; break; }
-            if(target!=hover) { hover=target; InvalidateVisual(); }
+            if(target!=hover) { hover=target; Redraw(); }
         }
 
         internal void CycleWindow(Point screen,int step)
@@ -307,7 +328,7 @@ namespace Shizhen
             int index=Array.IndexOf(candidates,hover);
             hover=candidates[(index+candidates.Length+Math.Sign(step))%candidates.Length];
             cycledAt=p;
-            InvalidateVisual();
+            Redraw();
         }
 
         internal void PointerMove(Point screen,bool shift=false)
@@ -336,20 +357,23 @@ namespace Shizhen
         void Drag(Point screen,bool shift)
         {
             Point p = ImagePoint(screen);
-            var before = history.Now;
             if (gesture == Gesture.Pan)
             {
                 offset = oldOffset + (screen - anchor);
                 UpdateView(); return;
             }
-            if (gesture == Gesture.Select)
+            if (gesture==Gesture.Select || gesture==Gesture.Resize)
             {
-                if(shift) p=Layout.Constrain(Tool.Box,anchor,p,area);
-                var rect = new Rect(anchor, p);
-                pending.Frame = rect.Width < 1 || rect.Height < 1 ? Rect.Empty : rect;
+                if(gesture==Gesture.Select && shift) p=Layout.Constrain(Tool.Box,anchor,p,area);
+                var rect=gesture==Gesture.Select?new Rect(anchor,p):Layout.Resize(history.Now.Frame,grip,p-anchor,area);
+                if(rect.Width<1 || rect.Height<1) rect=Rect.Empty;
+                if(rect==pending.Frame) return;
+                pending.Frame=rect;
+                // Keep the exact latest rectangle for release, but lay out the badge only once per frame.
+                if(!frameChanged) { frameChanged=true; Redraw(); }
+                return;
             }
-            if (gesture == Gesture.Resize)
-                pending.Frame = Layout.Resize(before.Frame, grip, p - anchor, area);
+            var before=history.Now;
             if (gesture==Gesture.Reshape)
             {
                 Mark old=before.Items[Active];

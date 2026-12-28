@@ -92,8 +92,8 @@ namespace Shizhen
 
         public static Rect DisplayFor(Rect area)
         {
-            var d = Forms.Screen.FromPoint(new Drawing.Point((int)(area.X + area.Width * .5),
-                                                             (int)(area.Y + area.Height * .5))).Bounds;
+            var d = Forms.Screen.FromPoint(new Drawing.Point((int)Math.Floor(area.X + area.Width * .5),
+                                                             (int)Math.Floor(area.Y + area.Height * .5))).Bounds;
             return new Rect(d.Left, d.Top, d.Width, d.Height);
         }
 
@@ -108,7 +108,9 @@ namespace Shizhen
         {
             if (bounds.IsEmpty || !Desktop.Contains(bounds))
                 throw new InvalidOperationException("显示器布局已变化，请重新框选。");
-            Photos.Check((int)bounds.Width, (int)bounds.Height);
+            int w=(int)bounds.Width,h=(int)bounds.Height;
+            if(Photos.LargeSurface(w,h))
+                return FrameGrabber.Still(w,h,g=>FrameGrabber.CopyScreen(g,bounds));
             using (var frames=new FrameGrabber(bounds)) return frames.NextImage();
         }
 
@@ -132,6 +134,8 @@ namespace Shizhen
             png.Save(stream);
             stream.Position = 0;
             content.SetData("PNG", stream);
+            // The two formats share bytes but each reader gets its own position.
+            content.SetData("image/png",new MemoryStream(stream.GetBuffer(),0,(int)stream.Length,false,true));
             return content;
         }
 
@@ -162,11 +166,12 @@ namespace Shizhen
         {
             if (content==null) return null;
             // Prefer real PNG alpha over the opaque fallback for old Windows applications.
-            if (content.GetDataPresent("PNG",false))
+            foreach(var format in new[]{"PNG","image/png"})
             {
+                if(!content.GetDataPresent(format,false)) continue;
                 try
                 {
-                    object raw=content.GetData("PNG",false);
+                    object raw=content.GetData(format,false);
                     var bytes=raw as byte[];
                     if(bytes!=null)
                         using(var encoded=new MemoryStream(bytes,false)) return Photos.Decode(encoded);
@@ -182,6 +187,7 @@ namespace Shizhen
                     // Some applications publish a damaged PNG alongside a valid Windows bitmap.
                     // Dimension checks and allocation failures must never be bypassed here.
                     if(!(ex is FileFormatException || ex is NotSupportedException || ex is IOException || ex is COMException) ||
+                        !(format=="PNG" && content.GetDataPresent("image/png",false)) &&
                         !content.GetDataPresent(DataFormats.Bitmap,true)) throw;
                 }
             }
@@ -265,7 +271,26 @@ namespace Shizhen
         }
 
         // The test assembly supplies a guard that refuses to sample outside its own window.
-        partial void CheckTestSurface();
+        static partial void CheckTestSurface(Rect bounds);
+
+        internal static void CopyScreen(Drawing.Graphics graphics,Rect bounds)
+        {
+            CheckTestSurface(bounds);
+            graphics.CopyFromScreen((int)bounds.X,(int)bounds.Y,0,0,
+                new Drawing.Size((int)bounds.Width,(int)bounds.Height),Drawing.CopyPixelOperation.SourceCopy);
+        }
+
+        internal static BitmapSource Still(int w,int h,Action<Drawing.Graphics> paint)
+        {
+            return Photos.OpaqueSurface(w,h,(address,stride)=>{
+                using(var bitmap=new Drawing.Bitmap(w,h,stride,Drawing.Imaging.PixelFormat.Format32bppRgb,address))
+                using(var g=Drawing.Graphics.FromImage(bitmap))
+                {
+                    paint(g);
+                    g.Flush();
+                }
+            });
+        }
 
         internal static void DrawHalo(Drawing.Graphics surface,int x,int y)
         {
@@ -282,8 +307,7 @@ namespace Shizhen
 
         public byte[] NextPixels(bool includeCursor=false,bool halo=false)
         {
-            CheckTestSurface();
-            graphics.CopyFromScreen((int)bounds.X,(int)bounds.Y,0,0,raw.Size,Drawing.CopyPixelOperation.SourceCopy);
+            CopyScreen(graphics,bounds);
             if (includeCursor)
             {
                 var c=new CursorInfo { Size=Marshal.SizeOf(typeof(CursorInfo)) };

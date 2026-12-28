@@ -19,21 +19,33 @@ namespace Shizhen
         readonly TextBlock count = Ui.Label("仅在内存保留", 12, Ui.Muted);
         readonly TextBlock[] keys = new TextBlock[Options.Commands.Length];
         readonly TextBlock delay = Ui.Label("3 秒  ▾",13,Ui.Muted);
-        readonly Button clear,choose,joinPicked;
+        readonly Button clear,choose,joinPicked,undoRemoval,removePicked;
         internal readonly Button comparePicked;
         readonly TextBlock chooseLabel=Ui.Label("多选",13,Ui.Accent,true);
-        readonly List<Action> updateCards=new List<Action>();
+        readonly Dictionary<CaptureRecord,Action> updateCards=new Dictionary<CaptureRecord,Action>();
         readonly Button release;
-        readonly Button restore,reveal;
+        readonly Button restore,reveal,retryKeys;
         readonly Grid root = new Grid();
         readonly WrapPanel thumbnails = new WrapPanel();
         readonly ScrollViewer scroller = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         int seconds = 3;
 
+        // These are generated from Scenery at build time. Opening Home need not start
+        // a second offscreen rendering pass just to display the logo and illustration.
+        static BitmapSource Artwork(string name)
+        {
+            using(var stream=typeof(Home).Assembly.GetManifestResourceStream("Shizhen."+name+".png"))
+            {
+                var frame=BitmapFrame.Create(stream,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);
+                frame.Freeze();
+                return frame;
+            }
+        }
+
         public Home(bool preview = false)
         {
             Title = "拾帧";
-            Icon = Scenery.Logo(48);
+            Icon = Artwork("logo");
             FontFamily = Ui.Face; Background = Ui.White;
             UseLayoutRounding = true; SnapsToDevicePixels = true;
             TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
@@ -69,7 +81,7 @@ namespace Shizhen
                 Ui.Command("play","回放并裁剪最近的 MP4，按住 Shift 选择其他视频",ReviewMovie,"回放裁剪",Ui.Ink),
                 Ui.Command("undo","选择未完成的 MP4，另存可读取的片段",RecoverMovie,"恢复录屏",Ui.Ink),
                 Separator(),
-                Ui.Command("key","快捷键和隐私设置  F1", Preferences,"快捷键",Ui.Ink),
+                Ui.Command("key","快捷键和隐私设置  Ctrl + ,", Preferences,"快捷键",Ui.Ink),
                 Separator(),
                 Ui.Command("minus","收起到系统托盘",Hide, "", Ui.Muted),
                 Ui.Command("close","退出拾帧",Close,"",Ui.Ink));
@@ -93,15 +105,7 @@ namespace Shizhen
             var primary = Ui.Button("截取屏幕，保留选区编辑", Hero(), () => BeginCapture(Job.Edit,0));
             primary.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             primary.VerticalContentAlignment = VerticalAlignment.Stretch;
-            primary.Template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(
-                @"<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'>
-                    <Border CornerRadius='14' Background='#5041DE'><ContentPresenter/></Border>
-                    <ControlTemplate.Triggers>
-                      <Trigger Property='IsMouseOver' Value='True'><Setter Property='Opacity' Value='0.94'/></Trigger>
-                      <Trigger Property='IsKeyboardFocused' Value='True'><Setter Property='Opacity' Value='0.89'/></Trigger>
-                      <Trigger Property='IsPressed' Value='True'><Setter Property='Opacity' Value='0.84'/></Trigger>
-                    </ControlTemplate.Triggers>
-                  </ControlTemplate>");
+            primary.Template=(ControlTemplate)Application.Current.Resources["HeroButton"];
             entry.Children.Add(primary);
             var choices = new UniformGrid { Rows=2,Columns=2,Margin = new Thickness(10,-4,-4,-4) };
             choices.Children.Add(Choice(Job.Quick,"quick","框选后松手即复制","#5345D8","#EEEAFE"));
@@ -138,7 +142,10 @@ namespace Shizhen
             joinPicked=Ui.Command("layers","按点选顺序拼接，可切换方向",()=>Montage(false),"拼图",Ui.White,Ui.Accent);
             joinPicked.Height=comparePicked.Height=30;
             ToolTipService.SetShowOnDisabled(comparePicked,true);
-            var batch=Ui.Row(comparePicked,joinPicked,choose,clear);
+            undoRemoval=Ui.Command("undo","10 秒内撤销删除  Ctrl+Z    新增记录后结束",UndoRemoval,"撤销删除",Ui.Accent,Ui.Soft);
+            removePicked=Ui.Command("trash","移除选中的截图  Delete",()=>RemoveRecent(null),"删除",Ui.Paint("#B52B37"),Ui.Paint("#FFEEF0"));
+            removePicked.Height=undoRemoval.Height=30;
+            var batch=Ui.Row(undoRemoval,comparePicked,joinPicked,removePicked,choose,clear);
             DockPanel.SetDock(batch,Dock.Right); caption.Children.Add(batch);
             var headline = Ui.Label("本次截图",17,Ui.Ink,true); headline.Margin = new Thickness(0,0,12,0);
             caption.Children.Add(Ui.Row(headline,count));
@@ -158,7 +165,9 @@ namespace Shizhen
             restore.Padding = new Thickness(10,6,10,6);
             reveal=Ui.Command("folder","在文件夹中显示刚保存的录屏",RevealMovie,"定位录屏",Ui.Accent,Ui.Soft);
             reveal.Visibility=Visibility.Collapsed;
-            var footActions = Ui.Row(reveal,restore,release,demo);
+            retryKeys=Ui.Command("replay","重新注册被占用的快捷键",RegisterShortcuts,"重试按键",Ui.Accent,Ui.Soft);
+            retryKeys.Visibility=Visibility.Collapsed;
+            var footActions = Ui.Row(retryKeys,reveal,restore,release,demo);
             DockPanel.SetDock(footActions,Dock.Right); foot.Children.Add(footActions);
             var shortcut=Ui.Command("pin","将剪贴板图片直接贴到屏幕上  Ctrl+T",()=>Paste(true),"剪贴板贴图   Ctrl+T",Ui.Accent,Ui.Soft);
             DockPanel.SetDock(shortcut,Dock.Left); foot.Children.Add(shortcut);
@@ -197,7 +206,7 @@ namespace Shizhen
             left.Children.Add(keycap);
             panel.Children.Add(new Viewbox { Child=left, StretchDirection=StretchDirection.DownOnly,Margin=new Thickness(5,10,5,10) });
             var preview = new Border { BorderBrush = Ui.White, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(6),
-                Width=235, Height=137, Background=new ImageBrush(Scenery.Landscape(false,600)) { Stretch=Stretch.UniformToFill } };
+                Width=235, Height=137, Background=new ImageBrush(Artwork("landscape")) { Stretch=Stretch.UniformToFill } };
             var page = new Grid { Width=260, Height=161, RenderTransformOrigin=new Point(.5,.5),
                 RenderTransform = new RotateTransform(-4) };
             page.Children.Add(preview);
@@ -247,7 +256,7 @@ namespace Shizhen
 
         void UpdateClear()
         {
-            clear.Visibility=selecting || recent.Count==0 && baseline==null && lastMovie==null && closedPin==null ?
+            clear.Visibility=selecting || recent.Count==0 && removed.Count==0 && baseline==null && lastMovie==null && closedPin==null ?
                 Visibility.Collapsed:Visibility.Visible;
         }
 
@@ -256,25 +265,33 @@ namespace Shizhen
             count.Text=selecting?"已选 "+picked.Count+" 张  ·  按点击顺序排列":
                 preferences.Private?"已关闭历史":recent.Count==0?"仅在内存保留":recent.Count+" 张  ·  仅在内存保留";
             UpdateClear();
-            choose.Visibility=recent.Count>=2?Visibility.Visible:Visibility.Collapsed;
+            choose.Visibility=selecting || recent.Count>=2?Visibility.Visible:Visibility.Collapsed;
             chooseLabel.Text=selecting?"取消":"多选";
             System.Windows.Automation.AutomationProperties.SetName(choose,selecting?"取消多选":"多选截图");
-            joinPicked.Visibility=comparePicked.Visibility=selecting?Visibility.Visible:Visibility.Collapsed;
+            undoRemoval.Visibility=removed.Count>0?Visibility.Visible:Visibility.Collapsed;
+            joinPicked.Visibility=comparePicked.Visibility=removePicked.Visibility=selecting?Visibility.Visible:Visibility.Collapsed;
+            removePicked.IsEnabled=picked.Count>0;
             joinPicked.IsEnabled=picked.Count>=2;
             comparePicked.IsEnabled=MontageWindow.CanCompare(picked);
             comparePicked.ToolTip=comparePicked.IsEnabled?"第一张在左，第二张在右":"请点选两张同尺寸图片";
-            foreach(var refresh in updateCards) refresh();
+            foreach(var refresh in updateCards.Values) refresh();
         }
 
-        void RenderHistory()
+        void RenderHistory(bool scrollToFirst=true)
         {
-            updateCards.Clear();
             if(recent.Count<2) { selecting=false; picked.Clear(); }
             else picked.RemoveAll(p=>!recent.Any(item=>item.Picture==p));
-            RefreshSelection();
-            thumbnails.Children.Clear();
+            for(int i=thumbnails.Children.Count-1;i>=0;i--)
+            {
+                var item=(CaptureRecord)((Border)thumbnails.Children[i]).Tag;
+                if(recent.Contains(item)) continue;
+                thumbnails.Children.RemoveAt(i);
+                updateCards.Remove(item);
+            }
             if (recent.Count == 0)
             {
+                RefreshSelection();
+                if(historyHost.Child!=null && historyHost.Child!=scroller) return;
                 var empty = new StackPanel { VerticalAlignment=VerticalAlignment.Center };
                 var label = Ui.Label("拖入或按 Ctrl + V 粘贴图片，支持多张",15,Ui.Ink,true);
                 label.TextAlignment = TextAlignment.Center; label.Margin = new Thickness(0,8,0,5);
@@ -288,23 +305,26 @@ namespace Shizhen
                 return;
             }
             historyHost.Child = scroller;
-            foreach (var shot in recent)
+            for(int i=0;i<recent.Count;i++)
             {
+                var shot=recent[i];
+                if(i<thumbnails.Children.Count && ((Border)thumbnails.Children[i]).Tag==shot) continue;
+                if(updateCards.ContainsKey(shot))
+                {
+                    var existing=thumbnails.Children.Cast<Border>().First(child=>child.Tag==shot);
+                    thumbnails.Children.Remove(existing);
+                    thumbnails.Children.Insert(i,existing);
+                    continue;
+                }
                 BitmapSource photo = shot.Picture;
                 var cell = new Grid();
                 cell.RowDefinitions.Add(new RowDefinition {Height=new GridLength(125)});
                 cell.RowDefinitions.Add(new RowDefinition {Height=new GridLength(40)});
-                var thumb = Ui.Button(shot.Marks.Length>0?"单击可调整原标注，右键另存或移除":"单击继续编辑，右键另存或移除",new Border(),() => OpenRecent(photo),
+                var thumb = Ui.Button(shot.Marks.Length>0?"单击可调整原标注，Delete 移除":"单击继续编辑，Delete 移除",new Border(),() => OpenRecent(photo),
                     new ImageBrush(photo) { Stretch=Stretch.UniformToFill });
-                var menu=new ContextMenu();
-                menu.Items.Add(Ui.Menu("继续编辑",()=>Edit(photo)));
-                menu.Items.Add(Ui.Menu("另存为 PNG",()=>SaveRecent(photo)));
-                var other=recent[0]==shot && recent.Count>1?recent[1].Picture:recent[0].Picture;
-                if (other!=photo && Photos.Bounds(other)==Photos.Bounds(photo))
-                    menu.Items.Add(Ui.Menu("与"+(other==recent[0].Picture?"最新一张":"上一张")+"对比",()=>CompareModal(photo,other)));
-                menu.Items.Add(new System.Windows.Controls.Separator());
-                menu.Items.Add(Ui.Menu("移除这张记录…",()=>RemoveRecent(photo)));
-                thumb.ContextMenu=menu;
+                thumb.ContextMenu=new ContextMenu();
+                thumb.ContextMenuOpening+=(s,e)=>FillHistoryMenu(thumb.ContextMenu,shot);
+                thumb.ContextMenu.Closed+=(s,e)=>thumb.ContextMenu.Items.Clear();
                 cell.Children.Add(thumb);
                 if (shot.Marks.Length>0)
                 {
@@ -320,6 +340,7 @@ namespace Shizhen
                 info.Children.Add(Ui.Label(photo.PixelWidth+" × "+photo.PixelHeight,12,Ui.Muted));
                 Grid.SetRow(info,1); cell.Children.Add(info);
                 var card = Ui.Box(Ui.White,9,cell);
+                card.Tag=shot;
                 card.BorderBrush=Ui.Line; card.BorderThickness = new Thickness(1); card.Margin = new Thickness(2,0,7,10);
                 var number=Ui.Label("",12,Ui.White,true);
                 number.TextAlignment=TextAlignment.Center;
@@ -329,11 +350,21 @@ namespace Shizhen
                 badge.VerticalAlignment=VerticalAlignment.Top; badge.HorizontalAlignment=HorizontalAlignment.Right;
                 badge.Margin=new Thickness(7); badge.IsHitTestVisible=false;
                 cell.Children.Add(badge);
+                var remove=Ui.Button("从本次截图移除  Delete    可用 Ctrl+Z 撤销",Ui.Icon("close",Ui.White,17),
+                    ()=>RemoveRecent(photo),Ui.Dark);
+                remove.Width=remove.Height=28;
+                remove.Margin=new Thickness(6); remove.VerticalAlignment=VerticalAlignment.Top;
+                remove.HorizontalAlignment=HorizontalAlignment.Right;
+                cell.Children.Add(remove);
                 string action=thumb.ToolTip.ToString();
+                int last=int.MinValue;
                 Action refresh=()=>{
-                    int index=picked.IndexOf(photo);
+                    int index=selecting?picked.IndexOf(photo):-2;
+                    if(index==last) return;
+                    last=index;
                     bool selected=index>=0;
                     badge.Visibility=selecting?Visibility.Visible:Visibility.Collapsed;
+                    remove.Visibility=selecting?Visibility.Collapsed:Visibility.Visible;
                     badge.Background=selected?Ui.Accent:Ui.Dark;
                     number.Text=selected?(index+1).ToString():"+";
                     card.BorderBrush=selected?Ui.Accent:Ui.Line;
@@ -341,11 +372,30 @@ namespace Shizhen
                     thumb.ToolTip=selecting?(selected?"取消选择第 "+(index+1)+" 张":"添加到所选图片末尾"):action;
                     System.Windows.Automation.AutomationProperties.SetName(thumb,(string)thumb.ToolTip+"，"+photo.PixelWidth+" × "+photo.PixelHeight);
                 };
-                updateCards.Add(refresh);
-                refresh();
-                thumbnails.Children.Add(card);
+                updateCards.Add(shot,refresh);
+                thumbnails.Children.Insert(i,card);
             }
-            ResizeCards(); scroller.ScrollToTop();
+            RefreshSelection();
+            ResizeCards();
+            if(scrollToFirst) scroller.ScrollToTop();
+        }
+
+        // Resolve the comparison partner when the menu opens, never retain an evicted photo.
+        internal void FillHistoryMenu(ContextMenu menu,CaptureRecord shot)
+        {
+            menu.Items.Clear();
+            if(!recent.Contains(shot)) return;
+            var photo=shot.Picture;
+            menu.Items.Add(Ui.Menu("继续编辑",()=>Edit(photo)));
+            menu.Items.Add(Ui.Menu("另存为 PNG",()=>SaveRecent(photo)));
+            if(recent.Count>1)
+            {
+                var other=recent[recent[0]==shot?1:0].Picture;
+                if(Photos.Bounds(other)==Photos.Bounds(photo))
+                    menu.Items.Add(Ui.Menu("与"+(other==recent[0].Picture?"最新一张":"上一张")+"对比",()=>CompareModal(photo,other)));
+            }
+            menu.Items.Add(new System.Windows.Controls.Separator());
+            menu.Items.Add(Ui.Menu("移除这张记录",()=>RemoveRecent(photo),"Delete"));
         }
 
         void ShowDelay()

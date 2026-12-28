@@ -20,7 +20,7 @@ namespace Shizhen
                 samples[i]=watch.Elapsed.TotalMilliseconds/iterations;
             }
             Array.Sort(samples);
-            Console.WriteLine("{0,-34} {1,9:F3} ms   median of 7 warm runs",title,samples[3]);
+            Console.WriteLine("{0,-34} {1,11:F5} ms   median of 7 warm runs",title,samples[3]);
         }
 
         // Benchmark the actual audio/video pipe, separate from screen acquisition.

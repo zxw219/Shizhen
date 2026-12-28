@@ -23,6 +23,7 @@ namespace Shizhen
                         encoder.Frames.Add(BitmapFrame.Create(Scenery.Logo(sizes[i])));
                         encoder.Save(stream);
                         pngs[i]=stream.ToArray();
+                        if(sizes[i]==48) File.WriteAllBytes(args[1],pngs[i]);
                     }
                     writer.Write((byte)sizes[i]); writer.Write((byte)sizes[i]);
                     writer.Write((short)0); writer.Write((short)1); writer.Write((short)32);
@@ -31,6 +32,7 @@ namespace Shizhen
                 }
                 foreach(byte[] png in pngs) writer.Write(png);
             }
+            Photos.Save(Scenery.Landscape(false,600),args[2]);
         }
     }
 }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; media-src 'self' file:; style-src 'unsafe-inline'; script-src 'sha256-9QwcyvjdJNhJCvdQCpyRp1aRTgLLZu8a3gjriCEGjac='">
-<title>拾帧 0.4.0 · 截图与录屏使用手册</title>
+<title>拾帧 0.6.0 · 截图与录屏使用手册</title>
 <style>
 :root{color-scheme:light;--paper:#f6f7fb;--ink:#171b31;--sub:#555e76;--line:#dfe1ec;--brand:#5041de;--wash:#eeedff}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.84 'Microsoft YaHei UI','PingFang SC',sans-serif}
@@ -55,15 +55,15 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 </head>
 <body>
 <header id="top">
-<div class="name"><svg aria-hidden="true" width="37" height="37" viewBox="0 0 48 48"><rect width="48" height="48" fill="#5943ed" rx="13"/><path d="M22 12H14Q11 12 11 15V22M26 36H34Q37 36 37 33V26M11 28L17 34M37 20L31 14" stroke="#fff" stroke-width="3.5" stroke-linecap="round" fill="none"/><path d="M24 15Q25 23 33 24Q25 25 24 33Q23 25 15 24Q23 23 24 15Z" fill="#ffde7d"/></svg>拾帧</div><small>0.4.0　·　本地使用手册</small>
-<nav aria-label="目录"><a href="#start">快速开始</a><a href="#record">有声录屏</a><a href="#review">回放裁剪</a><a href="#demo">试试对比</a><a href="#edit">标注键位</a><a href="#scroll">长截图</a><a href="#tasks">常用操作</a><a href="#privacy">隐私</a></nav>
+<div class="name"><svg aria-hidden="true" width="37" height="37" viewBox="0 0 48 48"><rect width="48" height="48" fill="#5943ed" rx="13"/><path d="M22 12H14Q11 12 11 15V22M26 36H34Q37 36 37 33V26M11 28L17 34M37 20L31 14" stroke="#fff" stroke-width="3.5" stroke-linecap="round" fill="none"/><path d="M24 15Q25 23 33 24Q25 25 24 33Q23 25 15 24Q23 23 24 15Z" fill="#ffde7d"/></svg>拾帧</div><small>0.6.0　·　本地使用手册</small>
+<nav aria-label="目录"><a href="#start">快速开始</a><a href="#record">有声录屏</a><a href="#review">回放裁剪</a><a href="#demo">试试对比</a><a href="#edit">标注键位</a><a href="#scroll">长截图</a><a href="#tasks">常用操作</a><a href="#keys">改快捷键</a><a href="#privacy">隐私</a></nav>
 </header>
 <main>
 <div class="hero">
 <div><small>WINDOWS　/　X64</small>
 <h1>截一张图，<br>把重点讲清楚。</h1>
-<p>解压便携包，打开 <strong>Shizhen.exe</strong>。点右下角「试用示例图」，按 A 画箭头，按 V 拖动端点，按 Ctrl + S 保存。</p>
-<p>还可以在录屏时一边讲解，一边画圈、加编号和文字。</p>
+<p>打开 <strong>Shizhen.exe</strong>，按 <kbd>F1</kbd> 拖出选区。按 <kbd>P</kbd> 用笔圈出重点，按 <kbd>Enter</kbd> 复制，再到聊天框或文档按 <kbd>Ctrl + V</kbd>。</p>
+<p>想练习标注，可在主窗口点「试用示例图」。录屏时也能一边讲解，一边画圈、加编号和文字。</p>
 <a href="#record">看录屏示例　↓</a>　<a href="#demo">拖动对比　↓</a>
 </div><img src="docs/gallery.png" width="932" height="648" alt="拾帧主窗口，展示三张用内置样图生成的历史记录">
 </div>
@@ -71,14 +71,16 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 <section id="start"><h2>选一个常用动作</h2>
 <p class="lead">前五组是首次使用的默认全局快捷键。打开拾帧后，主窗口和托盘菜单也能直接发起。</p>
 <div class="cards">
-<div class="card"><kbd>Ctrl + Shift + F1</kbd><h3>截图并标注</h3><p>拖出矩形，或单击高亮窗口。滚轮切换重叠的窗口。标完后按 Enter 复制，Ctrl + S 存 PNG，Ctrl + T 贴图。要同时保存和复制，按 Ctrl + Shift + S。</p></div>
+<div class="card"><kbd>F1</kbd><h3>截图并标注</h3><p>拖出矩形或单击高亮窗口。滚轮切换重叠的窗口。按 Enter 或点「复制」即可粘贴到其他应用。Ctrl + S 存 PNG，Ctrl + T 贴图。</p></div>
 <div class="card"><kbd>Ctrl + Shift + F2</kbd><h3>松手就复制</h3><p>框好后直接粘贴到聊天框或文档。需要确认构图、遮住隐私时，用第一组按键进入编辑器。</p></div>
 <div class="card"><kbd>Ctrl + Shift + F3</kbd><h3>同一位置再截一次</h3><p>已有基准图会直接对比。没有时先框选一次。画面改变后再按一次，用 D 标红变化，F 定位细节。</p></div>
 <div class="card"><kbd>Ctrl + Shift + F4</kbd><h3>录屏和讲解</h3><p>框选区域，选择 MP4 和音源。开始后点画笔，右击画布回到原应用。<a href="#record">查看录制步骤</a></p></div>
 <div class="card"><kbd>Ctrl + Shift + F5</kbd><h3>网页和宽表格</h3><p>框选正文，向下滚动。宽表格先点「改向右」。可以展开预览、撤回最后一段。<a href="#scroll">查看拼接示例</a></p></div>
 <div class="card"><kbd>主窗口 Ctrl + T</kbd><h3>贴出剪贴板图片</h3><p>让图片浮在手边。用滚轮缩放、Ctrl 加滚轮调透明度，按 F 看全图。想先编辑就用 Ctrl + V。</p></div>
 </div>
-<p class="notice">用旧版保存过快捷键时，新增的录屏和长截图按键默认关闭。在右上角「快捷键」中可单独启用，或点「默认按键」恢复全部五组。Esc 或「−」收进托盘，单击托盘图标唤回。「×」退出程序。</p>
+<figure><img src="docs/selection.png" alt="框选后的工具栏紧贴选区右下边缘，最右侧是复制按钮"><figcaption>松手后可以继续调整边缘。工具栏优先放在选区下方靠右，空间不足时会换到上方、侧面或屏内。点画笔或文字再选颜色。复制后拾帧留在托盘，方便在原应用粘贴。</figcaption></figure>
+<p class="notice">如果显示「F1 已占用」，请在占用它的程序中释放 F1，再切回拾帧。也可点「重试按键」或直接点「截取屏幕」。<a href="#keys">查看改键方法</a></p>
+<p>旧版已启用的「截取屏幕」升级后改用 F1，停用状态、其他快捷键和隐私开关会保留。在主窗口按 Esc 或点「−」收进托盘，单击托盘图标唤回。标题栏「×」会退出程序。</p>
 </section>
 <section id="record"><h2>录下操作，也录下你的讲解</h2>
 <p class="lead">在主窗口或托盘选择「录屏 / GIF」，拖出录制区域。也可以先截图标注，再按 <kbd>G</kbd>。录制需要本机安装 FFmpeg 并加入 PATH。</p>
@@ -158,12 +160,13 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 </section>
 <section id="edit"><h2>编辑器里的常用键</h2>
 <p>主窗口按 <kbd>Ctrl + O</kbd> 选图，或按 <kbd>Ctrl + V</kbd> 粘贴图片。也能在资源管理器复制图片文件后粘贴到拾帧。一张进入编辑，多张进入拼图，两张同尺寸图可以直接对比。<kbd>Ctrl + T</kbd> 可直接把一张图贴到屏幕。照片导入时会按 JPEG 或 TIFF 的方向标记校正。</p>
-<figure><img src="docs/editor.png" alt="编辑器中有可调整的选区、文字、编号、箭头和椭圆"><figcaption>拖动工具栏左侧的六个点，双击可以自动归位。点按空格显隐工具栏，按 F1 查看工具键。</figcaption></figure>
+<figure><img src="docs/overlay.png" alt="标注时工具栏展开色板、线宽和用法提示" loading="lazy"><figcaption>拖动左端六个点可移动工具栏，双击归位。点按空格显隐工具栏，按问号键查看工具键。</figcaption></figure>
+<figure><img src="docs/editor.png" alt="编辑器中有可调整的选区、文字、编号、箭头和椭圆" loading="lazy"></figure>
 <div class="table" style="margin-top:20px"><table aria-label="编辑快捷键"><tbody>
 <tr><th>选区和比例</th><td>按住 Shift 拖出正方形，右击退回上一步。<kbd>Q</kbd> 重新裁剪　<kbd>D</kbd> 填尺寸或选比例　<kbd>Ctrl + A</kbd> 整张　<kbd>Alt + R</kbd> 上次屏幕区域</td></tr>
 <tr><th>逐像素调整</th><td>方向键移动，按住 Shift 每次移动 10 像素。Ctrl 加方向键向外扩展对应边，再加 Shift 向内收缩。</td></tr>
 <tr><th>图形与线条</th><td><kbd>R</kbd> 矩形　<kbd>O</kbd> 椭圆　<kbd>A</kbd> 箭头　<kbd>S</kbd> 直线　按住 Shift 画正方形、正圆、水平线或 45° 斜线。</td></tr>
-<tr><th>说明和遮挡</th><td><kbd>P</kbd> 画笔　<kbd>H</kbd> 荧光笔　<kbd>J</kbd> 聚光　<kbd>N</kbd> 步骤　<kbd>T</kbd> 文字　<kbd>B</kbd> 马赛克　<kbd>M</kbd> 实色遮挡。文字输入时 Enter 提交，Shift + Enter 换行，Ctrl + Enter 适配选区。</td></tr>
+<tr><th>说明和遮挡</th><td><kbd>P</kbd> 画笔　<kbd>H</kbd> 荧光笔　<kbd>J</kbd> 聚光　<kbd>N</kbd> 步骤　<kbd>T</kbd> 文字　<kbd>B</kbd> 马赛克　<kbd>M</kbd> 实色遮挡。截图时 Enter 连同文字一起复制。Shift + Enter 换行，Ctrl + Enter 适配并继续编辑。编辑文件时，输入文字后按 Enter 只提交文字。</td></tr>
 <tr><th>笔触和橡皮擦</th><td>直接点线宽圆点，也可以按 <kbd>[</kbd> / <kbd>]</kbd> 或 Ctrl 加滚轮微调。按 <kbd>E</kbd> 拖动擦除，整次拖动可一次撤销。橡皮擦会跳过实色遮挡和马赛克。</td></tr>
 <tr><th>修改标注</th><td><kbd>V</kbd> 选择并拖动。选中图形可拉手柄，双击文字可修改。<kbd>Ctrl + D</kbd> 复制标注　<kbd>Delete</kbd> 删除　<kbd>Ctrl + Z / Y</kbd> 撤销或重做。</td></tr>
 <tr><th>取色和放大</th><td>按住 Alt 移动鼠标查看像素和坐标。<kbd>C</kbd> 复制当前位置的 HEX 色值，<kbd>I</kbd> 进入单击取色。</td></tr>
@@ -225,6 +228,11 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 <p>普通贴图用滚轮缩放，Alt 加滚轮精调，Ctrl 加滚轮调透明度。双击恢复原始像素，按 F 看全图。中键拖动、方向键或 Shift 加滚轮可查看长图。按 E 编辑，X 穿透，T 切换置顶，Esc 关闭。历史开启时可以找回刚关闭的一张。</p>
 <figure><img src="docs/pin.png" alt="贴图下方独立的缩放、透明度、置顶和编辑工具" loading="lazy"></figure>
 </details>
+<details open><summary>从「本次截图」移除一张或多张图片</summary>
+<p>点缩略图右上角的「×」，或把鼠标放在缩略图上按 <kbd>Delete</kbd>。用键盘聚焦缩略图后也可以删除。要移除多张，点「多选」，选好后按 Delete 或点「删除」。<kbd>Ctrl + A</kbd> 可全选。</p>
+<figure><img src="docs/gallery-undo.png" alt="移除单张后，列表标题右边出现撤销删除" loading="lazy"><figcaption>最近一次删除后 10 秒内，点「撤销删除」或按 <kbd>Ctrl + Z</kbd>。连续删除可以逐次恢复，整批删除可以一次恢复，连同原标注和顺序一起找回。</figcaption></figure>
+<p>新增记录、清空、关闭历史或退出后不能再撤销。删除记录不会删除已保存的文件，也不会更改系统剪贴板或关闭当前贴图。</p>
+</details>
 <details><summary>多选截图，按需要的顺序拼图</summary>
 <p>点「多选」或按住 Ctrl 点缩略图。数字表示拼接顺序，再点一次取消选中。<kbd>Ctrl + A</kbd> 按从早到晚的顺序全选。两张同尺寸图可直接对比。按 Esc 取消多选。</p>
 <figure><img src="docs/gallery-select.png" alt="缩略图上的圆形数字显示选择顺序" loading="lazy"></figure>
@@ -235,21 +243,30 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 <p>在主窗口按 <kbd>Ctrl + O</kbd> 打开文件，<kbd>Ctrl + V</kbd> 粘贴编辑。GIF 和多页 TIFF 作为静态图打开时只取首帧。单选模式下 Ctrl + C 复制最新截图，Ctrl + S 另存最新截图。</p>
 <p>有「可改标注」的记录可以点开重调对象，重新确认后生成新版本。已加马赛克或实色遮挡、标注超出选区或超过 1,600 万像素的记录只留合成结果。早先未遮挡的记录不会自动移除。</p>
 </details>
-<details><summary>换快捷键，关历史，设置留在托盘</summary>
-<p>主窗口按 <kbd>F1</kbd> 打开设置。五项功能可以逐一更换组合或关闭，也可设置 F2 到 F11 单键。请避免与日常使用的按键冲突。勾选「记住以上设置」并应用后才保存偏好，取消勾选再应用可移除。</p>
-<figure><img src="docs/settings.png" alt="五组快捷键和隐私设置" loading="lazy"></figure>
+</section>
+<section id="keys"><h2>选择顺手的快捷键</h2>
+<p>主窗口按 <kbd>Ctrl + ,</kbd> 或点「快捷键」。上方四个预设只改「截取屏幕」。其他动作可点击按键框直接按键，也能用右侧菜单选择。若想松手就复制，给「快取复制」单独选一个键。全局键也会影响其他应用，建议避开常用按键。</p>
+<div class="record-grid">
+<figure><img src="docs/settings.png" alt="五组快捷键、单键预设和隐私设置" loading="lazy"><figcaption>点按键框直接录入。Esc 取消这次改键，Delete 停用当前一项。</figcaption></figure>
+<figure><img src="docs/settings-conflict.png" alt="两项使用同一个快捷键时可以交换按键" loading="lazy"><figcaption>两项冲突时，可按 Enter 交换，也可以直接按另一个键。</figcaption></figure>
+</div>
+<p class="notice">如果 Print Screen 调出系统截图，试试 F2 或 F8。也可以检查 Windows「设置 → 辅助功能 → 键盘」中的 Print Screen 开关。拾帧不会替你调整系统设置。</p>
+<details><summary>使用组合键、恢复默认或仅本次应用</summary>
+<p>可以单按 F1 至 F11、F13 至 F24、Print Screen、Insert、Pause 或 Scroll Lock。Ctrl、Alt、Shift 任取一个或多个，搭配字母、数字、标点、功能键、小键盘或方向键等。保留 Ctrl + C、V、X、Z 的日常用途，Alt + F4、F12 和 Win 组合也不参与录入。录屏时使用画笔全局切换，请留出 Ctrl + Shift + F6。</p>
+<p>点「默认按键」可以恢复五项默认值，隐私开关保持原样。已被其他软件占用的旧键不会妨碍修改其他项目。旧版无法识别新版保存的偏好文件，回退时需要重新设置。</p>
+<p>点「保存并应用」后，下次启动继续使用这些键。「仅本次应用」不会保存。此前保存过设置时，点「不再记住…」并确认可移除偏好，下次恢复默认。想让从主窗口发起的截图也留在托盘，勾选「从主窗口截图后也留在托盘」。</p>
 </details>
 </section>
 <section id="privacy"><h2>图片和录屏保留在哪里</h2>
 <div class="table"><table aria-label="数据处理"><tbody>
 <tr><th>录屏文件</th><td>成片保存到你确认的文件夹，录音混入视频，不单独保存原始音频。意外中断可能在同一目录留下带声音和画面的临时文件。清空记录只移除最近录屏的定位入口，恢复、裁剪均另存新文件。录屏会重新抓取选区，预设的遮挡和马赛克会转为固定黑块。请先移走隐私内容，并确认参与者同意录音。</td></tr>
-<tr><th>本次截图</th><td>最近图片只留在程序内存，最多 12 张，大图会减少数量。右键移除单张，点「清空」移除历史、已关贴图和对比基准。退出前请保存要保留的图片。</td></tr>
+<tr><th>本次截图</th><td>最近图片只留在程序内存，最多 12 张，大图会减少数量。点缩略图上的「×」移除单张，点「清空」移除历史、已关贴图和对比基准。退出前请保存要保留的图片。</td></tr>
 <tr><th>关闭历史后</th><td>发起同区对比仍会临时保留基准，打开的贴图会继续显示。点击「清空」不会删除已保存文件或清空系统剪贴板。</td></tr>
 <tr><th>分享前</th><td>保存为 PNG 后，标注和图像合为一层。编辑器里的撤销记录不会写入图片。从磁盘打开 PNG 时只能新增标注。复制的内容由系统和接收应用管理。</td></tr>
 </tbody></table></div>
 </section>
 </main>
-<footer><a href="#top">回到顶部 ↑</a>拾帧 0.4.0　·　MIT 许可　·　本手册可离线阅读</footer>
+<footer><a href="#top">回到顶部 ↑</a>拾帧 0.6.0　·　MIT 许可　·　本手册可离线阅读</footer>
 <script>const slider=document.querySelector('#slider');function sync(){document.querySelector('.tour').style.setProperty('--cut',slider.value+'%');document.querySelector('#readout').textContent=slider.value+'%'}slider.addEventListener('input',sync);document.querySelector('#middle').addEventListener('click',()=>{slider.value='50';sync();slider.focus()});sync()</script>
 </body>
 </html>

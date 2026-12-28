@@ -4,6 +4,29 @@
   <SolidColorBrush x:Key="Focus" Color="#8277F7"/>
   <SolidColorBrush x:Key="Light" Color="#ECEBFF"/>
 
+  <ControlTemplate x:Key="ActionButton" TargetType="Button">
+    <Grid Background="Transparent">
+      <Border Background="{TemplateBinding Background}" CornerRadius="7"/>
+      <Border x:Name="glow" CornerRadius="7" BorderThickness="2"/>
+      <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Grid>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="glow" Property="Background" Value="#288997DA"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="glow" Property="BorderBrush" Value="#8680FF"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter TargetName="glow" Property="Background" Value="#40645ADE"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.34"/></Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+
+  <ControlTemplate x:Key="HeroButton" TargetType="Button">
+    <Border CornerRadius="14" Background="#5041DE"><ContentPresenter/></Border>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="0.94"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Opacity" Value="0.89"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value="0.84"/></Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+
   <Style TargetType="CheckBox">
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Padding" Value="7,0,0,0"/>

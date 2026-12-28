@@ -25,16 +25,18 @@ namespace Shizhen
 
         static void TestSettings()
         {
+            TestHotkeys();
             string file=Path.Combine(Out,"prefs-"+Guid.NewGuid().ToString("N")+".txt");
             var options=Options.Read(file);
-            Check(options.Label(2)=="Ctrl + Shift + F3" && options.Code(0)==112,"default hotkey");
+            Check(options.Label(2)=="Ctrl + Shift + F3" && options.Label(0)=="F1" && options.Code(0)==112 &&
+                options.Flags(0)==0x4000,"default hotkey");
             Check(options.Label((int)Job.Record)=="Ctrl + Shift + F4" && options.Label((int)Job.Long)=="Ctrl + Shift + F5","direct capture modes");
             options.Prefix[4]=Options.Single;
             Check(options.Valid() && options.Label(4)=="F5" && options.Flags(4)==0x4000,"opt-in unmodified key");
             options.Key[4]=11; Check(!options.Valid(),"never bind an unmodified character");
-            options.Key[4]=0; Check(!options.Valid(),"keep in-app F1 available");
+            options.Key[4]=0; Check(!options.Valid(),"do not bind F1 twice");
             options.Key[4]=10;
-            options.Key[2]=0;
+            options.Key[2]=1;
             Check(!options.Valid(),"reject duplicate hotkeys");
             options.Prefix[2]=3;
             Check(options.Valid() && !options.Enabled(2),"disable one hotkey");
@@ -47,12 +49,27 @@ namespace Shizhen
                 var loaded=Options.Read(file);
                 Check(loaded.Private && loaded.Label(0)==options.Label(0) && !loaded.StayHidden,"saved preference");
                 Check(loaded.Label(4)=="F11" && loaded.Enabled(4),"bare function key round trip");
+                options.Prefix[1]=Options.Single; options.Key[1]=Options.PrintScreen;
+                options.Write(file);
+                var print=Options.Read(file);
+                Check(print.Label(1)=="Print Screen" && print.Code(1)==0x2C && print.Flags(1)==0x4000 &&
+                    print.Private && print.Label(0)=="Ctrl + Alt + F","Print Screen coexists with legacy saved bindings");
                 File.WriteAllLines(file,new[]{"0","3","3","1","1","6","true","true"});
                 var legacy=Options.Read(file);
-                Check(legacy.Private && legacy.StayHidden && legacy.Key[0]==3 && !legacy.Enabled(1) &&
-                    !legacy.Enabled(3) && !legacy.Enabled(4),"old shortcuts and privacy survive upgrade");
+                Check(legacy.Private && legacy.StayHidden && legacy.Label(0)=="F1" && !legacy.Enabled(1) &&
+                    legacy.Label(2)=="Ctrl + Alt + F7" && !legacy.Enabled(3) && !legacy.Enabled(4),"upgrade to F1 preserves other shortcuts and privacy");
                 legacy.Write(file);
                 Check(Options.Read(file).Private && !Options.Read(file).Enabled(3),"upgrade saved settings");
+                var old=new[]{"4","47","4","1","0","2","0","3","0","4","true","false"};
+                File.WriteAllLines(file,old);
+                var upgraded=Options.Read(file);
+                Check(upgraded.Label(0)=="F1" && upgraded.Label(1)=="F2" && upgraded.Private && !upgraded.StayHidden &&
+                    System.Linq.Enumerable.SequenceEqual(File.ReadAllLines(file),old),"read old preferences without overwriting the file");
+                old[0]="3"; File.WriteAllLines(file,old);
+                Check(!Options.Read(file).Enabled(0),"a disabled capture stays disabled after upgrade");
+                upgraded.Prefix[0]=0;
+                upgraded.Write(file);
+                Check(Options.Read(file).Label(0)=="Ctrl + Shift + F1","new custom shortcut is not remapped on restart");
                 File.WriteAllText(file,"invalid");
                 bool rejected=false;
                 try { Options.Read(file); } catch(InvalidDataException) { rejected=true; }
@@ -63,6 +80,13 @@ namespace Shizhen
 
         static void TestLayout()
         {
+            var room=new Rect(-1920,-80,1920,1080);
+            var bar=new Size(950,44);
+            Check(Layout.Dock(new Rect(-1680,40,1380,900),bar,room,8)==new Point(-1250,948),"align below lower right");
+            Check(Layout.Dock(new Rect(-1680,40,1380,950),bar,room,8)==new Point(-1250,-12),"near bottom dock above");
+            Check(Layout.Dock(new Rect(-1910,-80,710,1080),bar,room,8)==new Point(-1192,956),"prefer clear area on right");
+            Check(Layout.Dock(new Rect(-700,-80,700,1080),bar,room,8)==new Point(-1658,956),"prefer clear area on left");
+            Check(Layout.Dock(room,bar,room,8)==new Point(-950,956),"keep full-screen copy at lower right");
             foreach(var monitor in new [] {new Rect(0,0,1920,1080),new Rect(-1280,-800,1280,800),new Rect(3600,192,770,500),new Rect(0,0,640,480),new Rect(0,-2160,3840,2160)})
             foreach(double width in new [] {180,316,530,610})
             foreach(double height in new [] {46,92,138})
@@ -169,6 +193,13 @@ namespace Shizhen
             var alphaCopy=Local.PastedImage(Local.ImageData(Photos.Flatten(alpha,alphaPage)));
             Check(Photos.Pixel(alphaCopy,4,4).A==128 && Photos.Pixel(alphaCopy,1,1).A==255,"editing transparent PNG preserves exterior alpha");
             var payload=Local.ImageData(alpha);
+            var mime=new DataObject();
+            mime.SetData("image/png",payload.GetData("image/png",false));
+            Check(payload.GetDataPresent(DataFormats.Bitmap,false) && payload.GetDataPresent("PNG",false) &&
+                Photos.Pixel(Local.PastedImage(mime),1,1).A==128,"standard bitmap and both PNG formats");
+            Check(((Stream)payload.GetData("PNG",false)).Position==0,"independent PNG streams");
+            mime.SetData("PNG",new MemoryStream(new byte[]{0,1,2,3}));
+            Check(Photos.Pixel(Local.PastedImage(mime),1,1).A==128,"a valid alternative PNG is preferred to a damaged PNG");
             Check(Photos.Pixel(Local.PastedImage(payload),2,2)==Color.FromArgb(128,255,0,0),"clipboard alpha via PNG");
             Check(Photos.Pixel(Local.PastedImage(payload),0,0).A==128,"repeated clipboard paste");
             var fallback=new DataObject();
@@ -412,29 +443,29 @@ namespace Shizhen
             TestExportPreview();
             PreviewRecorder();
             var options=new OptionsWindow(new Options(),false);
-            var scroller=(ScrollViewer)Detach(options);
-            var form=new Border{Background=Ui.White,Child=scroller};
-            Preview(form,"settings",444,511);
+            var rootPanel=(DockPanel)Detach(options);
+            var scroller=(ScrollViewer)rootPanel.Children[1];
+            var form=new Border{Background=Ui.White,Child=rootPanel};
+            Preview(form,"settings",522,565);
             if(!SystemParameters.HighContrast) Check(scroller.ScrollableHeight==0,"normal settings fit without scroll");
-            // The system scroll bar consumes horizontal space when the monitor is short.
-            form.Measure(new Size(424,385)); form.Arrange(new Rect(0,0,424,385)); form.UpdateLayout();
+            options.Assign(0,Options.Single,Options.PrintScreen);
+            options.Assign(1,Options.Single,1);
+            options.Listen(2);
+            Preview(form,"settings-record",522,565);
+            options.RecordExisting(Options.Single,1);
+            Preview(form,"settings-conflict",522,565);
+            Preview(form,"settings-compact",424,385);
             var fields=(StackPanel)scroller.Content;
             for(int i=0;i<Options.Commands.Length;i++)
             {
-                var row=(DockPanel)fields.Children[i+1];
-                var main=(ComboBox)row.Children[1]; var chord=(ComboBox)row.Children[3];
-                Check(chord.ActualWidth>=139 && main.TranslatePoint(new Point(main.ActualWidth,0),fields).X<=fields.ActualWidth+.01,
+                var row=(DockPanel)fields.Children[i+3];
+                var toggle=(Button)row.Children[1]; var record=(Button)row.Children[3];
+                Check(record.ActualWidth>=145 && toggle.TranslatePoint(new Point(toggle.ActualWidth,0),fields).X<=fields.ActualWidth+.01,
                     "hotkey controls inside narrow settings");
-                chord.SelectedIndex=Options.Single;
-                Check(main.SelectedIndex>=0 && main.Items.Count==10,"single mode limits keys");
-                chord.SelectedIndex=Options.Off;
-                Check(!main.IsEnabled,"disabled key cannot be edited");
             }
+            Check(scroller.ScrollableHeight>0 && rootPanel.Children[0].RenderSize.Height>=44,"small screen keeps save bar visible");
             var left=Scenery.Landscape(false);
             var right=Scenery.Landscape(true);
-            var home=new Home(true);
-            Preview((FrameworkElement)home.Content,"home",932,648);
-            Preview((FrameworkElement)home.Content,"home-small",760,555);
             var editor=new Editor(left,Rect.Empty);
             var root=(Grid)editor.Content;
             var board=(Board)root.Children[0];
@@ -476,11 +507,23 @@ namespace Shizhen
         {
             try
             {
+                var args=Environment.GetCommandLineArgs();
+                if(Array.IndexOf(args,"--response")>=0)
+                {
+                    if(Array.IndexOf(args,"--ready")>=0) Response(editor=>editor.PrepareTools());
+                    else Response();
+                    return 0;
+                }
                 Directory.CreateDirectory(Out);
                 Program.Prepare();
                 var app=Program.CreateApp(ShutdownMode.OnExplicitShutdown);
-                if(Array.IndexOf(Environment.GetCommandLineArgs(),"--benchmark")>=0) Benchmark();
-                TestSettings(); TestAudio(); TestInk(); TestWindows(); TestInput(); TestLongShots(); TestLayout(); TestHistory();
+                var home=Program.FirstHome(true);
+                Check(home.Dispatcher==app.Dispatcher && home.Icon.IsFrozen,"first home owns controls and loads embedded artwork");
+                Preview((FrameworkElement)home.Content,"home",932,648);
+                Preview((FrameworkElement)home.Content,"home-small",760,555);
+                home.Close();
+                if(Array.IndexOf(args,"--benchmark")>=0) Benchmark();
+                TestSettings(); TestAudio(); TestInk(); TestWindows(); TestInput(); TestSelectionLayer(); TestLongShots(); TestLayout(); TestHistory();
                 TestRendering(); TestSealedMosaics(); TestUnsavedImages(); TestTextBounds(); TestVideo(); Review();
                 Console.WriteLine("PASS: {0} assertions. WPF review images in {1}",checks,Out);
                 GC.KeepAlive(app);

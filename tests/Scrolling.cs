@@ -188,7 +188,7 @@ namespace Shizhen
                 Caption(dc,"从一张截图到一段演示",25,418,27,Ui.Ink,true);
                 Caption(dc,"用这四个动作，把想说的重点讲清楚。",26,466,16,Ui.Muted);
                 string[] title={"把范围选准","给关键位置画个圈","放一张参考图在旁边","边操作，边讲解"};
-                string[] keys={"Ctrl + Shift + F1","O   /   E","Ctrl + T","Ctrl + Shift + F4"};
+                string[] keys={"F1","O   /   E","Ctrl + T","Ctrl + Shift + F4"};
                 string[] words={
                     "拖出选区，或滚动鼠标切换重叠窗口。\n按住 Alt 查看像素，方向键能一次移动一个像素。",
                     "按住 Shift 拖动可以画出正圆。画错了就按 E，\n用橡皮擦划过那一笔，按 Ctrl + Z 可以撤销。",

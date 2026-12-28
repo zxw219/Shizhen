@@ -22,32 +22,40 @@ namespace Shizhen
             get
             {
                 return generated || (!board.Desktop && board.Current.Frame!=Photos.Bounds(board.Image)) ||
-                    !board.Current.Items.SequenceEqual(initialMarks) || typing.Text.Length>0;
+                    !board.Current.Items.SequenceEqual(initialMarks) || typing!=null && typing.Text.Length>0;
             }
         }
         readonly Canvas chrome = new Canvas();
-        readonly Border dock;
+        Border dock;
         readonly Border badge;
         readonly Border tip;
-        readonly Border lens;
-        readonly Image zoom = new Image { Width=132,Height=132, Stretch=Stretch.Fill };
-        readonly TextBlock hexLabel = Ui.Label("",13,Ui.White,true);
-        readonly TextBlock coordinate = Ui.Label("",12,Ui.Quiet);
+        Border lens;
+        Image zoom;
+        WriteableBitmap sampleTile;
+        byte[] samplePixels;
+        TextBlock hexLabel,coordinate;
         readonly TextBlock sizeLabel;
+        TextBlock actionSize;
+        StackPanel badgeTools;
         readonly TextBlock zoomLabel=Ui.Label("",12,Ui.Quiet,true);
         readonly TextBlock help;
-        readonly Button undo, redo, erase, duplicate, pick, crop;
+        Button undo, redo, erase, duplicate, pick, crop, copy;
         readonly TextBlock toolName=Ui.Label("",12,Ui.Quiet,true), cue=Ui.Label("",12,Ui.Quiet);
         public Rect LastArea = Rect.Empty;
         public List<Rect> Covers { get { return board.Current.Covers(); } }
-        public void DetectWindows() { board.Windows=Local.Candidates(desktop); }
-        readonly StackPanel style = Ui.Row();
-        readonly StackPanel tools = Ui.Row();
+        public void SetWindows(List<Rect> targets)
+        {
+            board.Windows.Clear();
+            board.Windows.AddRange(targets);
+            if(board.IsVisible && !board.Ready && !board.Busy) board.PointerMove(Mouse.GetPosition(board));
+        }
+        readonly WrapPanel style = new WrapPanel();
+        readonly WrapPanel tools = new WrapPanel();
         readonly StackPanel actions = Ui.Row();
         readonly StackPanel content = new StackPanel();
         readonly Dictionary<Tool, Button> buttons = new Dictionary<Tool, Button>();
-        readonly TextBox typing = new TextBox();
-        readonly TextBlock typeWarning=Ui.Label("",12,Ui.Ink,true);
+        TextBox typing;
+        TextBlock typeWarning;
         readonly Rect desktop;
         public Rect LiveArea = Rect.Empty;
         public Recording MovieSettings;
@@ -60,6 +68,7 @@ namespace Shizhen
         bool completed;
         bool helpOpen;
         string pickedColor;
+        internal Action<BitmapSource> WriteClipboard=Local.Copy;
         public Action<BitmapSource, Finish, Rect> Output = delegate { };
         public Action<string> ColorCopied = delegate { };
 
@@ -96,9 +105,76 @@ namespace Shizhen
             grid.Children.Add(board);
             grid.Children.Add(chrome);
             Content = grid;
+            sizeLabel = Ui.Label("", 12, Ui.White, true);
+            sizeLabel.Margin = new Thickness(9,0,9,0);
+            badge = Ui.Box(Ui.Dark, 6, sizeLabel, 2);
+            help = Ui.Label("", 14, Ui.White);
+            help.TextWrapping = TextWrapping.Wrap;
+            help.TextAlignment = TextAlignment.Center;
+            help.LineHeight = 24;
+            tip = Ui.Box(Ui.Dark, 12, help, 14);
+            tip.IsHitTestVisible = false;
+            badge.Visibility = tip.Visibility = Visibility.Hidden;
+            chrome.Children.Add(badge); chrome.Children.Add(tip);
+            if(!overlay) BuildToolbar();
+            board.MouseMove+=(s,e)=>{
+                if(board.Pick || (Keyboard.Modifiers&ModifierKeys.Alt)!=0) ShowLens(e.GetPosition(board));
+                else HideLens();
+            };
+            board.MouseRightButtonUp+=(s,e)=>{
+                if(helpOpen) ToggleHelp();
+                else if(board.Busy || board.Tool!=Tool.Pointer || board.Active>=0 || board.Pick || board.Crop) board.Cancel();
+                else if(board.Ready) ToggleCrop();
+                else Close();
+                e.Handled=true;
+            };
+            board.MouseLeave+=(s,e)=>HideLens();
+            board.PreviewMouseDown+=(s,e)=>{ if(!overlay) spacePending=false; };
+            Deactivated+=(s,e)=>spacePending=false;
+            PreviewKeyUp+=(s,e)=>{
+                if(!board.Pick) HideLens();
+                if(e.Key==Key.Space && spacePending)
+                {
+                    spacePending=false;
+                    if(!board.Busy && (typing==null || !typing.IsKeyboardFocusWithin)) { hidden=!hidden; UpdateChrome(); }
+                    e.Handled=true;
+                }
+            };
+            board.TypeHere = BeginText;
+            board.Picked = Pick;
+            board.Selected = AfterSelection;
+            board.DoubleClick = CopySelection;
+            board.Changed += UpdateChrome;
+            Loaded += (s,e)=>{
+                if(overlay) Local.Place(this,desktop);
+                Activate(); board.Focus(); UpdateChrome();
+            };
+            if(overlay && job==Job.Edit)
+                ContentRendered+=(s,e)=>Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,
+                    new Action(()=>{ if(IsVisible) PrepareTools(); }));
+            PreviewKeyDown += OnKey;
+            Closing += (s, e) => {
+                if (completed || !Changed) return;
+                var choice=MessageBox.Show(this, (generated?"这张合成图还没有保存。":"本次编辑尚未保存。")+
+                    "\n要先保存 PNG 吗？\n选择“否”会丢弃本次结果，选择“取消”可继续编辑。", "保留本次结果",
+                    MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+                e.Cancel=choice!=MessageBoxResult.No;
+                // FinishImage may close this window, so wait for the closing event to unwind.
+                if(choice==MessageBoxResult.Yes) Dispatcher.BeginInvoke(new Action(()=>FinishImage(Finish.Save)));
+            };
+        }
+
+        internal void PrepareTools()
+        {
+            if(dock==null && !board.Busy && !completed) BuildToolbar();
+        }
+
+        void BuildToolbar()
+        {
+            bool overlay=board.Desktop;
             var names = new [] { "选择 / 移动  V", "矩形  R", "椭圆  O", "箭头  A", "直线  S", "画笔  P",
                                   "荧光笔  H", "橡皮擦  E    拖过标注擦除，保留实色遮挡和马赛克", "步骤编号  N", "文字  T", "马赛克  B    隐私内容建议用实色遮挡", "实色遮挡  M", "聚光  J    框选重点，压暗其余画面" };
-            var handle=Ui.Command("grip","拖动工具栏  ·  双击或按 Enter 恢复自动位置",()=>MoveToolbar(null),"",Ui.Quiet);
+            var handle=Ui.Command("grip","拖动工具栏  ·  双击恢复自动位置",()=>MoveToolbar(null),"",Ui.Quiet);
             handle.Cursor=Cursors.SizeAll; handle.Width=24;
             Point offset=new Point();
             handle.PreviewMouseLeftButtonDown+=(s,e)=>{
@@ -117,9 +193,11 @@ namespace Shizhen
             foreach (Tool mode in Enum.GetValues(typeof(Tool)))
             {
                 Tool local = mode;
+                string caption=mode==Tool.Pen?"画笔":mode==Tool.Text?"文字":"";
                 Button button = Ui.Command(local.ToString().ToLowerInvariant(), names[(int)mode],
-                    () => { board.Use(board.Tool == local ? Tool.Pointer : local); board.Focus(); });
-                button.Width=30;
+                    () => { board.Use(board.Tool == local ? Tool.Pointer : local); board.Focus(); },caption);
+                if(caption=="") button.Width=30;
+                else button.Padding=new Thickness(5,0,5,0);
                 tools.Children.Add(button);
                 buttons.Add(local, button);
             }
@@ -133,34 +211,41 @@ namespace Shizhen
                 bool next = !board.Pick; board.Use(Tool.Pointer); board.Pick = next; board.Refresh();
             });
             tools.Children.Add(pick);
+            actions.Children.Add(Ui.Command("close", "退出  Esc", Close,"",Ui.Quiet));
+            actions.Children.Add(Ui.Rule());
             if (overlay)
             {
                 actions.Children.Add(Ui.Command("layers","向下或向右滚动长截图  L",()=>StartLive(false)));
                 actions.Children.Add(Ui.Command("video","录屏或 GIF  G",()=>StartLive(true)));
             }
             actions.Children.Add(Ui.Command("pin", overlay ? "贴图  Ctrl+T   ·   按 Alt 点击原位半透明贴图" : "贴到屏幕  Ctrl+T",
-                () => FinishImage(overlay && (Keyboard.Modifiers & ModifierKeys.Alt)!=0?Finish.Trace:Finish.Pin), "贴图"));
-            actions.Children.Add(Ui.Command("save", "保存 PNG  Ctrl+S    保存并复制  Ctrl+Shift+S", SaveImage, "保存"));
-            actions.Children.Add(Ui.Command("copy", "复制图片  Enter", () => FinishImage(Finish.Copy), "复制", null, Ui.Accent));
-            actions.Children.Add(Ui.Command("close", "退出  Esc", Close));
-            toolName.Margin=new Thickness(9,0,13,0);
-            style.Children.Add(toolName);
-            Ui.PaletteRow(board,style);
-            duplicate=Ui.Command("copy","复制选中的标注  Ctrl+D",board.Duplicate,"",Ui.Quiet);
-            style.Children.Add(duplicate);
-            erase = Ui.Command("trash", "删除选中标注  Delete", board.Remove, "", Ui.Quiet);
-            style.Children.Add(erase);
-            cue.Margin=new Thickness(10,0,2,0);
-            style.Children.Add(cue);
+                () => FinishImage(overlay && (Keyboard.Modifiers & ModifierKeys.Alt)!=0?Finish.Trace:Finish.Pin)));
+            actions.Children.Add(Ui.Command("save", "保存 PNG  Ctrl+S    保存并复制  Ctrl+Shift+S", SaveImage));
+            foreach(var button in tools.Children.OfType<Button>().Concat(actions.Children.OfType<Button>()))
+            {
+                button.Height=32;
+                if(button.Width==36) button.Width=30;
+            }
+            var enter=Ui.Box(Ui.Paint("#35FFFFFF"),4,Ui.Label("Enter",11,Ui.White),3);
+            enter.Padding=new Thickness(5,2,5,2);
+            enter.Margin=new Thickness(8,0,0,0);
+            copy=Ui.Button("复制到剪贴板  Enter",Ui.Row(Ui.Icon("copy",Ui.White,17),
+                Ui.Label("  复制",13,Ui.White,true),enter),CopySelection,Ui.Accent);
+            copy.Height=32; copy.Padding=new Thickness(10,0,7,0);
+            actions.Children.Add(copy);
+            style.MinHeight=36;
+            style.Visibility=Visibility.Collapsed;
             content.Children.Add(style);
             content.Children.Add(Ui.Row(tools,Ui.Rule(),actions));
-            dock = Ui.Box(Ui.Dark, 12, content, 5);
+            dock = Ui.Box(Ui.Dark, 10, content, 4);
             dock.BorderBrush = Ui.Paint("#4F5267"); dock.BorderThickness = new Thickness(1);
             Measure(dock);
             board.ToolbarWidth=dock.DesiredSize.Width;
-            sizeLabel = Ui.Label("", 12, Ui.White, true);
-            sizeLabel.Margin = new Thickness(9,0,9,0);
-            var adjust=Ui.Button("调整精确尺寸和比例  D",sizeLabel,Dimensions);
+            dock.Visibility=Visibility.Hidden;
+            chrome.Children.Insert(0,dock);
+            actionSize=Ui.Label("",12,Ui.White,true);
+            actionSize.Margin=sizeLabel.Margin;
+            var adjust=Ui.Button("调整精确尺寸和比例  D",actionSize,Dimensions);
             adjust.Height=26;
             var info = Ui.Row(adjust);
             if (!overlay)
@@ -175,18 +260,29 @@ namespace Shizhen
             var check=Ui.Command("eye","检查成图和遮挡  F",TogglePreview,"预览");
             check.Height=26; check.Padding=new Thickness(6,0,6,0);
             info.Children.Add(check);
-            var hint = Ui.Command("key", "快捷键  F1", ToggleHelp);
+            var hint = Ui.Command("key", "快捷键  ?", ToggleHelp);
             hint.Height = 26; hint.Width = 30;
             info.Children.Add(hint);
-            badge = Ui.Box(Ui.Dark, 6, info, 2);
-            help = Ui.Label("", 14, Ui.White);
-            help.TextWrapping = TextWrapping.Wrap;
-            help.TextAlignment = TextAlignment.Center;
-            help.LineHeight = 24;
-            tip = Ui.Box(Ui.Dark, 12, help, 14);
-            tip.IsHitTestVisible = false;
-            badge.Visibility = dock.Visibility = tip.Visibility = Visibility.Hidden;
-            chrome.Children.Add(dock); chrome.Children.Add(badge); chrome.Children.Add(tip);
+            badgeTools=info;
+        }
+
+        void BuildPalette()
+        {
+            toolName.Margin=new Thickness(9,0,13,0);
+            style.Children.Add(toolName);
+            Ui.PaletteRow(board,style);
+            duplicate=Ui.Command("copy","复制选中的标注  Ctrl+D",board.Duplicate,"",Ui.Quiet);
+            style.Children.Add(duplicate);
+            erase=Ui.Command("trash","删除选中标注  Delete",board.Remove,"",Ui.Quiet);
+            style.Children.Add(erase);
+            cue.Margin=new Thickness(10,0,2,0);
+            style.Children.Add(cue);
+        }
+
+        void CreateTextBox()
+        {
+            typing=new TextBox();
+            typeWarning=Ui.Label("",12,Ui.Ink,true);
             typing.Visibility = Visibility.Collapsed;
             typing.Padding = new Thickness(7);
             typing.AcceptsReturn = true;
@@ -195,6 +291,32 @@ namespace Shizhen
             typing.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             typing.TextWrapping = TextWrapping.Wrap;
             typing.BorderBrush = Ui.Accent; typing.BorderThickness = new Thickness(2);
+            chrome.Children.Add(typing);
+            typeWarning.Background=Ui.Paint("#FFCB7F");
+            typeWarning.Padding=new Thickness(8,6,8,6);
+            typeWarning.Visibility=Visibility.Collapsed;
+            typeWarning.IsHitTestVisible=false;
+            chrome.Children.Add(typeWarning);
+            typing.TextChanged+=(s,e)=>typeWarning.Visibility=Visibility.Collapsed;
+            PreviewMouseDown+=(s,e)=>{
+                // Committing can collapse the palette and move Copy between press and release.
+                if(e.ChangedButton==MouseButton.Left && copy.IsMouseOver) return;
+                if(typing.Visibility!=Visibility.Visible || typing.IsMouseOver || StopTyping(true)) return;
+                typing.Focus(); e.Handled=true;
+            };
+            typing.LostKeyboardFocus += (s,e)=>{ if(e.NewFocus!=copy || !copy.IsMouseOver) StopTyping(true); };
+        }
+
+        void HideLens()
+        {
+            if(lens!=null && lens.Visibility==Visibility.Visible) lens.Visibility=Visibility.Collapsed;
+        }
+
+        void CreateLens()
+        {
+            zoom=new Image { Width=132,Height=132,Stretch=Stretch.Fill };
+            hexLabel=Ui.Label("",13,Ui.White,true);
+            coordinate=Ui.Label("",12,Ui.Quiet);
             var lensBody=new StackPanel();
             var detail=new Grid { Width=132, Height=132 };
             RenderOptions.SetBitmapScalingMode(zoom,BitmapScalingMode.NearestNeighbor);
@@ -208,54 +330,6 @@ namespace Shizhen
             lens=Ui.Box(Ui.Dark,10,lensBody,8);
             lens.IsHitTestVisible=false; lens.Visibility=Visibility.Collapsed;
             chrome.Children.Add(lens);
-            board.MouseMove+=(s,e)=>ShowLens(e.GetPosition(board));
-            board.MouseRightButtonUp+=(s,e)=>{
-                if(helpOpen) ToggleHelp();
-                else if(board.Busy || board.Tool!=Tool.Pointer || board.Active>=0 || board.Pick || board.Crop) board.Cancel();
-                else if(board.Ready) ToggleCrop();
-                else Close();
-                e.Handled=true;
-            };
-            board.MouseLeave+=(s,e)=>lens.Visibility=Visibility.Collapsed;
-            board.PreviewMouseDown+=(s,e)=>{ if(!overlay) spacePending=false; };
-            Deactivated+=(s,e)=>spacePending=false;
-            PreviewKeyUp+=(s,e)=>{
-                if(!board.Pick) lens.Visibility=Visibility.Collapsed;
-                if(e.Key==Key.Space && spacePending)
-                {
-                    spacePending=false;
-                    if(!board.Busy && !typing.IsKeyboardFocusWithin) { hidden=!hidden; UpdateChrome(); }
-                    e.Handled=true;
-                }
-            };
-            chrome.Children.Add(typing);
-            typeWarning.Background=Ui.Paint("#FFCB7F");
-            typeWarning.Padding=new Thickness(8,6,8,6);
-            typeWarning.Visibility=Visibility.Collapsed;
-            typeWarning.IsHitTestVisible=false;
-            chrome.Children.Add(typeWarning);
-            typing.TextChanged+=(s,e)=>typeWarning.Visibility=Visibility.Collapsed;
-            PreviewMouseDown+=(s,e)=>{
-                if(typing.Visibility!=Visibility.Visible || typing.IsMouseOver || StopTyping(true)) return;
-                typing.Focus(); e.Handled=true;
-            };
-            typing.LostKeyboardFocus += (s, e) => StopTyping(true);
-            board.TypeHere = BeginText;
-            board.Picked = Pick;
-            board.Selected = AfterSelection;
-            board.DoubleClick = () => FinishImage(Finish.Copy);
-            board.Changed += UpdateChrome;
-            Loaded += (s, e) => { if (overlay) Local.Place(this, desktop); Activate(); board.Focus(); UpdateChrome(); };
-            PreviewKeyDown += OnKey;
-            Closing += (s, e) => {
-                if (completed || !Changed) return;
-                var choice=MessageBox.Show(this, (generated?"这张合成图还没有保存。":"本次编辑尚未保存。")+
-                    "\n要先保存 PNG 吗？\n选择“否”会丢弃本次结果，选择“取消”可继续编辑。", "保留本次结果",
-                    MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
-                e.Cancel=choice!=MessageBoxResult.No;
-                // FinishImage may close this window, so wait for the closing event to unwind.
-                if(choice==MessageBoxResult.Yes) Dispatcher.BeginInvoke(new Action(()=>FinishImage(Finish.Save)));
-            };
         }
 
         void AfterSelection()
@@ -263,7 +337,7 @@ namespace Shizhen
             switch(job)
             {
                 case Job.Compare: FinishImage(Finish.Compare); break;
-                case Job.Quick: FinishImage(Finish.Copy); break;
+                case Job.Quick: CopySelection(); break;
                 case Job.Record: StartLive(true); break;
                 case Job.Long: StartLive(false); break;
             }
@@ -277,7 +351,7 @@ namespace Shizhen
                 case Job.Quick: return "快取    拖动框选，松手复制";
                 case Job.Record: return "框选录屏区域    ·    接下来选择声音和保存位置";
                 case Job.Long: return "框选滚动内容  ·  可向下或向右拼接  ·  尽量避开滚动条和固定标题";
-                default: return "拖动框选  ·  滚轮切换窗口，单击选中  ·  Ctrl+A 全屏  ·  D 尺寸  ·  F1 帮助  ·  Esc 退出";
+                default: return "拖动框选或单击窗口  ·  Enter 复制  ·  Ctrl+A 全屏  ·  ? 帮助  ·  Esc 退出";
             }
         }
 
@@ -305,20 +379,21 @@ namespace Shizhen
 
         void BeginText(Point point, string text)
         {
+            if(typing==null) CreateTextBox();
             typingAt = point;
             var p = board.View(point);
-            typing.Width = Math.Min(Math.Max(160, ActualWidth - p.X - 10), 360);
+            typing.Width = Math.Min(Math.Max(160, board.ActualWidth - p.X - 10), 360);
             typing.FontSize = Math.Max(12, (14 + board.Weight * 2) * board.Scale);
             typing.Text = text;
-            Ui.Place(chrome, typing, Math.Max(0, Math.Min(ActualWidth - typing.Width, p.X - 6)),
-                Math.Max(0, Math.Min(ActualHeight - 64, p.Y - 6)));
+            Ui.Place(chrome, typing, Math.Max(0, Math.Min(board.ActualWidth - typing.Width, p.X - 6)),
+                Math.Max(0, Math.Min(board.ActualHeight - 64, p.Y - 6)));
             typing.Visibility = Visibility.Visible;
             typing.Focus(); typing.SelectAll();
         }
 
         bool StopTyping(bool commit,bool fit=false)
         {
-            if (typing.Visibility != Visibility.Visible) return true;
+            if (typing==null || typing.Visibility != Visibility.Visible) return true;
             string text = typing.Text;
             if (commit && !String.IsNullOrWhiteSpace(text))
             {
@@ -331,8 +406,8 @@ namespace Shizhen
                     Measure(typeWarning);
                     double y=Canvas.GetTop(typing)-typeWarning.DesiredSize.Height-3;
                     if(y<0) y=Canvas.GetTop(typing)+typing.ActualHeight+3;
-                    Ui.Place(chrome,typeWarning,Layout.Clamp(Canvas.GetLeft(typing),0,ActualWidth-typeWarning.DesiredSize.Width),
-                        Layout.Clamp(y,0,ActualHeight-typeWarning.DesiredSize.Height));
+                    Ui.Place(chrome,typeWarning,Layout.Clamp(Canvas.GetLeft(typing),0,board.ActualWidth-typeWarning.DesiredSize.Width),
+                        Layout.Clamp(y,0,board.ActualHeight-typeWarning.DesiredSize.Height));
                     return false;
                 }
             }
@@ -342,20 +417,46 @@ namespace Shizhen
             return true;
         }
 
+        Color SamplePixel(int x,int y,bool magnify)
+        {
+            var image=board.Image;
+            // Read the 11-by-11 neighborhood directly only on an unmarked, opaque capture.
+            // Once any mark exists the same compositor as export must see it first.
+            if(board.Current.Items.Count==0 && image.Format==PixelFormats.Bgr32)
+            {
+                if(!magnify) return Photos.Pixel(image,x,y);
+                if(x>=5 && y>=5 && x+5<image.PixelWidth && y+5<image.PixelHeight)
+                {
+                    const int stride=11*4,center=5*stride+5*4;
+                    if(sampleTile==null)
+                    {
+                        sampleTile=new WriteableBitmap(11,11,96,96,PixelFormats.Bgr32,null);
+                        samplePixels=new byte[11*stride];
+                    }
+                    image.CopyPixels(new Int32Rect(x-5,y-5,11,11),samplePixels,stride,0);
+                    sampleTile.WritePixels(new Int32Rect(0,0,11,11),samplePixels,stride,0);
+                    if(zoom.Source!=sampleTile) zoom.Source=sampleTile;
+                    return Color.FromRgb(samplePixels[center+2],samplePixels[center+1],samplePixels[center]);
+                }
+            }
+            int radius=magnify?5:0;
+            var tile=Photos.Render(radius*2+1,radius*2+1,dc=>{
+                dc.PushTransform(new TranslateTransform(radius-x,radius-y));
+                Photos.Draw(dc,image,board.Current); dc.Pop();
+            });
+            if(magnify) zoom.Source=tile;
+            return Photos.Pixel(tile,radius,radius);
+        }
+
         internal string Sample(Point point, bool magnify)
         {
             Rect frame=board.Ready?board.Current.Frame:Photos.Bounds(board.Image);
             point=Layout.Limit(point,frame);
             int x=(int)Math.Min(point.X,frame.Right-1), y=(int)Math.Min(point.Y,frame.Bottom-1);
-            int radius=magnify?5:0;
-            var tile=Photos.Render(radius*2+1,radius*2+1,dc=>{
-                dc.PushTransform(new TranslateTransform(radius-x,radius-y));
-                Photos.Draw(dc,board.Image,board.Current); dc.Pop();
-            });
-            Color c=Photos.Pixel(tile,radius,radius);
+            if(magnify && lens==null) CreateLens();
+            Color c=SamplePixel(x,y,magnify);
             if (magnify)
             {
-                zoom.Source=tile;
                 if(board.Desktop) { x+=(int)desktop.X; y+=(int)desktop.Y; }
                 coordinate.Text=x+" , "+y+"  px";
             }
@@ -364,9 +465,9 @@ namespace Shizhen
 
         void ShowLens(Point at)
         {
-            if (board.Marking || (!board.Pick && (Keyboard.Modifiers & ModifierKeys.Alt)==0))
-            { lens.Visibility=Visibility.Collapsed; return; }
-            hexLabel.Text=Sample(board.ImagePoint(at),true)+"   C";
+            if(board.Marking) { HideLens(); return; }
+            string value=Sample(board.ImagePoint(at),true);
+            hexLabel.Text=value+"   C";
             lens.Visibility=Visibility.Visible;
             Measure(lens);
             Size size=lens.DesiredSize;
@@ -389,13 +490,20 @@ namespace Shizhen
             catch (Exception ex) { Local.Error(this, ex); }
         }
 
+        Rect lastDisplay=Rect.Empty;
+
         Rect WorkingArea()
         {
             var viewport = new Rect(board.RenderSize);
             if (!board.Desktop || PresentationSource.FromVisual(board)==null) return viewport;
             var region = board.Ready ? board.Current.Frame : Photos.Bounds(board.Image);
             region.Offset(desktop.TopLeft.X, desktop.TopLeft.Y);
-            Rect screen = Local.DisplayFor(region);
+            // Prefer the screen containing the last selected pixel, including a shared monitor edge.
+            if(board.Ready) region=new Rect(region.Right-1,region.Bottom-1,1,1);
+            var center=new Point((int)Math.Floor(region.X+region.Width*.5),(int)Math.Floor(region.Y+region.Height*.5));
+            if(!lastDisplay.Contains(center) || center.X==lastDisplay.Right || center.Y==lastDisplay.Bottom)
+                lastDisplay=Local.DisplayFor(region);
+            Rect screen=lastDisplay;
             screen.Offset(-desktop.X,-desktop.Y);
             var available = Rect.Intersect(board.View(screen), viewport);
             return available.IsEmpty ? viewport : available;
@@ -409,7 +517,9 @@ namespace Shizhen
 
         void LayoutRows(double width)
         {
-            bool compact = width < board.ToolbarWidth;
+            // A slight reduction keeps a single strip on medium screens. Wrap before targets become tiny.
+            bool compact = width < board.ToolbarWidth*.90;
+            tools.MaxWidth=style.MaxWidth=Math.Max(1,width-10);
             if ((tools.Parent == content) == compact) return;
             ((Panel)tools.Parent).Children.Remove(tools);
             ((Panel)actions.Parent).Children.Remove(actions);
@@ -432,17 +542,20 @@ namespace Shizhen
 
         void UpdateChrome()
         {
-            lens.Visibility=Visibility.Collapsed;
+            HideLens();
             if (board.ActualWidth < 32 || board.ActualHeight < 32) return;
             if(board.Marking)
             {
-                dock.Visibility=badge.Visibility=Visibility.Hidden;
+                if(dock!=null) dock.Visibility=Visibility.Hidden;
+                badge.Visibility=Visibility.Hidden;
                 return;
             }
             Rect avail = WorkingArea();
             if (avail.Width > 30 && avail.Height > 30) avail.Inflate(-10,-10);
             bool ready = board.Ready;
-            dock.Visibility = (ready && !hidden && !board.Busy) ? Visibility.Visible : Visibility.Hidden;
+            bool showTools=ready && !hidden && !board.Busy && !completed;
+            if(showTools) PrepareTools();
+            if(dock!=null) dock.Visibility=showTools?Visibility.Visible:Visibility.Hidden;
             badge.Visibility = ready && !hidden ? Visibility.Visible : Visibility.Hidden;
             bool showHelp = helpOpen || (!ready && !board.Busy);
             tip.Visibility = showHelp ? Visibility.Visible : Visibility.Hidden;
@@ -452,7 +565,7 @@ namespace Shizhen
                     "V 选择和移动    Ctrl+D 复制标注    R 矩形    O 椭圆    A 箭头    S 直线    P 画笔    E 橡皮擦    H 高亮    J 聚光    N 序号    T 文字    B 马赛克    M 遮挡\n" +
                     "Shift 拖动  正方形、正圆或 45° 箭头    右键退回工具 / 重选    Q 裁剪    D 尺寸    Ctrl+A 全选    方向键微调    Ctrl+Z 撤销    Ctrl+Y 重做    Delete 删除    I 取色    Alt 放大镜\n" +
                     (board.Desktop?"L 长截图    G 录屏 / GIF    C 取当前位置颜色    Alt+R 上次区域    Alt+T 原位叠图\n":"Ctrl+1 原始像素    Ctrl+0 适合窗口    滚轮缩放    中键拖动或按住空格拖动\n") +
-                    "[ / ] 或 Ctrl+滚轮 调线宽    F 预览成图    Enter 复制    Ctrl+S 保存    Ctrl+Shift+S 保存并复制    Ctrl+T 贴图    空格显隐工具栏    拖六点移动    F1 收起帮助" :
+                    "[ / ] 或 Ctrl+滚轮 调线宽    F 预览成图    Enter 复制    Ctrl+S 保存    Ctrl+Shift+S 保存并复制    Ctrl+T 贴图    空格显隐工具栏    拖六点移动    ? 收起帮助" :
                     Instruction();
                 tip.MaxWidth = Math.Max(100, avail.Width);
                 Measure(tip);
@@ -461,16 +574,19 @@ namespace Shizhen
             if (!ready || hidden) return;
             Rect frame = board.Current.Frame;
             var vr = board.View(frame);
-            sizeLabel.Text = String.Format("{0:0} × {1:0} px", frame.Width, frame.Height)
+            // Keep the moving label small even when the controls are already available.
+            badge.Child=showTools?(UIElement)badgeTools:sizeLabel;
+            var label=showTools?actionSize:sizeLabel;
+            label.Text = String.Format("{0:0} × {1:0} px", frame.Width, frame.Height)
                 + (board.Crop ? "    拖动重选" : board.Pick ? "    单击取色" : pickedColor == null ? "" : "    已复制 " + pickedColor);
-            zoomLabel.Text=Math.Round(100*board.PixelScale)+"%";
+            if(!board.Desktop) zoomLabel.Text=Math.Round(100*board.PixelScale)+"%";
             Measure(badge);
             var info = badge.DesiredSize;
             double iy = vr.Top - info.Height - 8;
             if (iy < avail.Top) iy = vr.Top + 8;
             Ui.Place(chrome, badge, Layout.Clamp(vr.Left, avail.Left, avail.Right - info.Width),
                 Layout.Clamp(iy,avail.Top,avail.Bottom-info.Height));
-            if (board.Busy) return;
+            if (!showTools) return;
             LayoutRows(avail.Width);
             foreach (var pair in buttons)
                 pair.Value.Background = pair.Key == board.Tool && !board.Pick && !board.Crop ? Ui.Accent : Brushes.Transparent;
@@ -479,8 +595,10 @@ namespace Shizhen
             undo.IsEnabled = board.CanUndo; redo.IsEnabled = board.CanRedo;
             bool active = board.Active >= 0;
             Tool tool=board.StyledTool;
-            style.Visibility=active || tool!=Tool.Pointer ? Visibility.Visible : Visibility.Collapsed;
-            duplicate.Visibility=erase.Visibility=active?Visibility.Visible:Visibility.Collapsed;
+            bool showPalette=active || tool!=Tool.Pointer;
+            if(showPalette && duplicate==null) BuildPalette();
+            style.Visibility=showPalette?Visibility.Visible:Visibility.Collapsed;
+            if(duplicate!=null) duplicate.Visibility=erase.Visibility=active?Visibility.Visible:Visibility.Collapsed;
             toolName.Text=buttons[tool].ToolTip.ToString().Split(' ')[0];
             cue.Text=active?"方向键微调  ·  Delete 删除":
                 tool==Tool.Eraser?"拖过标注擦除  ·  保留实色遮挡和马赛克":
@@ -488,25 +606,23 @@ namespace Shizhen
                 tool==Tool.Mosaic?"实色遮挡更适合保护隐私  M":
                 tool==Tool.Highlighter?"拖动框选高亮范围":
                 tool==Tool.Spotlight?"可框多处重点  ·  隐私请用 M":
-                tool==Tool.Text?"Shift + Enter 换行":tool==Tool.Step?"单击连续编号":
+                tool==Tool.Text?(board.Desktop?"Enter 复制  ·  Shift+Enter 换行":"Shift+Enter 换行"):tool==Tool.Step?"单击连续编号":
                 tool==Tool.Pen?"单击画点  ·  拖动画线":
                 tool==Tool.Box?"按住 Shift 画正方形":tool==Tool.Oval?"按住 Shift 画正圆":"按住 Shift 对齐角度";
-            cue.Visibility=active && avail.Width<750?Visibility.Collapsed:Visibility.Visible;
+            cue.Visibility=avail.Width<(active?750:700)?Visibility.Collapsed:Visibility.Visible;
+            toolName.Visibility=avail.Width<560?Visibility.Collapsed:Visibility.Visible;
             dock.LayoutTransform=Transform.Identity;
-            // Reserve room for the palette on the outside edge so the tools stay under the cursor.
-            var showStyle=style.Visibility;
-            style.Visibility=Visibility.Hidden;
-            // Reflow can run during a resize, before WPF has measured the new children.
+            // A single row can fit below the selection even when an expanded palette cannot.
             content.InvalidateMeasure();
             Measure(dock);
-            if(dock.DesiredSize.Width>avail.Width)
+            if(dock.DesiredSize.Width>avail.Width || dock.DesiredSize.Height>avail.Height)
             {
-                double scale=avail.Width/dock.DesiredSize.Width;
+                double scale=Math.Min(avail.Width/dock.DesiredSize.Width,avail.Height/dock.DesiredSize.Height);
                 dock.LayoutTransform=new ScaleTransform(scale,scale);
                 Measure(dock);
             }
             Size full=dock.DesiredSize;
-            var place=Layout.Dock(vr,full,avail,12);
+            var place=Layout.Dock(vr,full,avail,8);
             bool above=place.Y+full.Height<=vr.Top ||
                 (place.Y+full.Height>=avail.Bottom-.1 && place.Y<vr.Bottom);
             if ((content.Children[0]==style)!=above)
@@ -514,15 +630,16 @@ namespace Shizhen
                 content.Children.Remove(style);
                 content.Children.Insert(above?0:content.Children.Count,style);
             }
-            style.Visibility=showStyle;
-            content.InvalidateMeasure();
-            Measure(dock);
-            if (above) place.Y+=full.Height-dock.DesiredSize.Height;
             if(toolbarAt.HasValue)
                 place=Layout.Move(new Rect(toolbarAt.Value,dock.DesiredSize),new Vector(),avail).TopLeft;
             Ui.Place(chrome, dock, place.X, place.Y);
             if (new Rect(place, dock.DesiredSize).IntersectsWith(new Rect(Canvas.GetLeft(badge), Canvas.GetTop(badge), info.Width, info.Height)))
-                badge.Visibility = Visibility.Hidden;
+            {
+                double top=place.Y-info.Height-6, bottom=place.Y+full.Height+6;
+                if(top>=avail.Top) Canvas.SetTop(badge,top);
+                else if(bottom+info.Height<=avail.Bottom) Canvas.SetTop(badge,bottom);
+                else badge.Visibility=Visibility.Hidden;
+            }
         }
 
         // Only the flattened crop is displayed. The same bitmap is used for copy, save and pin.
@@ -554,7 +671,7 @@ namespace Shizhen
             header.Children.Add(Ui.Command("previous","返回编辑  F / Esc",TogglePreview,"返回编辑",Ui.White,Ui.Paint("#3A4056")));
             var export=Ui.Row(Ui.Command("pin","将完整图片贴到屏幕  Ctrl+T",()=>FinishImage(Finish.Pin)),
                 Ui.Command("save","保存完整图片  Ctrl+S    保存并复制  Ctrl+Shift+S",SaveImage,"保存"),
-                Ui.Command("copy","复制完整图片  Ctrl+C / Enter",()=>FinishImage(Finish.Copy),"复制",Ui.White,Ui.Accent));
+                Ui.Command("copy","复制完整图片  Ctrl+C / Enter",CopySelection,"复制",Ui.White,Ui.Accent));
             DockPanel.SetDock(export,Dock.Right);
             header.Children.Add(export);
             var title=Ui.Label("成图预览    "+photo.PixelWidth+" × "+photo.PixelHeight+" px",14,Ui.White,true);
@@ -613,7 +730,7 @@ namespace Shizhen
 
         void PreviewKey(Key key,bool ctrl,KeyEventArgs e)
         {
-            if (ctrl && key==Key.C || key==Key.Enter && !(Keyboard.FocusedElement is Button)) FinishImage(Finish.Copy);
+            if (ctrl && key==Key.C || key==Key.Enter && !(Keyboard.FocusedElement is Button)) CopySelection();
             else if(ctrl && key==Key.S) { if(!e.IsRepeat) SaveImage(); }
             else if(ctrl && key==Key.T) FinishImage(Finish.Pin);
             else if(ctrl && (key==Key.D1 || key==Key.NumPad1)) Preview.ActualPixels();
@@ -660,18 +777,20 @@ namespace Shizhen
             FinishImage((Keyboard.Modifiers&ModifierKeys.Shift)!=0?Finish.SaveCopy:Finish.Save);
         }
 
+        internal void CopySelection() { FinishImage(Finish.Copy); }
+
         void FinishImage(Finish mode)
         {
             if (!board.Ready || board.Busy || completed) return;
-            if(!StopTyping(true)) return;
+            if(!StopTyping(true)) { if(IsActive) typing.Focus(); return; }
             try
             {
                 BitmapSource image = Preview==null?Photos.Flatten(board.Image,board.Current):Preview.Output();
-                if (mode == Finish.Copy) Local.Copy(image);
+                if (mode == Finish.Copy) WriteClipboard(image);
                 if ((mode==Finish.Save || mode==Finish.SaveCopy) && !Local.Save(this,image)) return;
                 if(mode==Finish.SaveCopy)
                 {
-                    try { Local.Copy(image); }
+                    try { WriteClipboard(image); }
                     catch(Exception ex)
                     {
                         mode=Finish.Save;
@@ -688,12 +807,21 @@ namespace Shizhen
             catch (Exception ex) { Local.Error(this,ex); }
         }
 
+        internal bool CopyOnEnter(Key key,ModifierKeys modifiers,bool repeat)
+        {
+            if(key!=Key.Enter || modifiers!=ModifierKeys.None || !board.Desktop || !board.Ready) return false;
+            if(!repeat) CopySelection();
+            return true;
+        }
+
         void OnKey(object sender, KeyEventArgs e)
         {
             var key = e.Key;
-            bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+            var modifiers=Keyboard.Modifiers;
+            bool ctrl = (modifiers & ModifierKeys.Control) != 0;
+            if(CopyOnEnter(key,modifiers,e.IsRepeat)) { e.Handled=true; return; }
             if (Preview!=null) { PreviewKey(key,ctrl,e); return; }
-            if (typing.Visibility==Visibility.Visible)
+            if (typing!=null && typing.Visibility==Visibility.Visible)
             {
                 if (key == Key.Escape || key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
                 {
@@ -712,7 +840,7 @@ namespace Shizhen
                 e.Handled = true; return;
             }
             if (board.Busy) return;
-            if (key == Key.F1) { ToggleHelp(); e.Handled = true; return; }
+            if (key==Key.OemQuestion && !ctrl) { if(!e.IsRepeat) ToggleHelp(); e.Handled=true; return; }
             if (board.Desktop && board.Ready && e.Key==Key.System && e.SystemKey==Key.T)
             { FinishImage(Finish.Trace); e.Handled=true; return; }
             if (e.Key == Key.System && e.SystemKey==Key.R && !LastArea.IsEmpty && board.Desktop)
@@ -735,7 +863,7 @@ namespace Shizhen
                     case Key.Right: board.Edge(Grip.East,expand); break;
                     case Key.Down: board.Edge(Grip.South,expand); break;
                     case Key.D: board.Duplicate(); break;
-                    case Key.C: FinishImage(Finish.Copy); break;
+                    case Key.C: CopySelection(); break;
                     case Key.S: if(!e.IsRepeat) SaveImage(); break;
                     case Key.T: FinishImage(Finish.Pin); break;
                     case Key.Z: board.Rewind((Keyboard.Modifiers & ModifierKeys.Shift) != 0); break;
@@ -776,7 +904,7 @@ namespace Shizhen
                     case Key.Right: board.Nudge(new Vector(n, 0)); break;
                     case Key.Up: board.Nudge(new Vector(0, -n)); break;
                     case Key.Down: board.Nudge(new Vector(0, n)); break;
-                    case Key.Enter: FinishImage(Finish.Copy); break;
+                    case Key.Enter: CopySelection(); break;
                     case Key.Space:
                         // A space-drag pans the file. Only a tap toggles the toolbar.
                         if (!e.IsRepeat) spacePending=true;

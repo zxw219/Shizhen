@@ -69,8 +69,111 @@ namespace Shizhen
             live.Rewind(false); Check(live.Current.Items.Count==1,"live erase undo");
         }
 
+        static void TestCards()
+        {
+            var home=new Home(true);
+            var body=(Grid)((Border)home.Content).Child;
+            var host=(Border)body.Children[4];
+            var first=new CaptureRecord(Single(Colors.Black,45,17));
+            var second=new CaptureRecord(Single(Colors.White,45,17));
+            home.Remember(first);
+            var cards=((WrapPanel)((ScrollViewer)host.Child).Content).Children;
+            var original=cards[0];
+            home.Remember(second);
+            Check(cards.Count==2 && cards[1]==original,"unchanged cards survive a new capture");
+            var menu=new ContextMenu();
+            home.FillHistoryMenu(menu,first);
+            Check(menu.Items.OfType<MenuItem>().Any(m=>m.Header.ToString().Contains("最新一张")),"compare with newest");
+            home.Remember(first);
+            home.FillHistoryMenu(menu,first);
+            Check(cards[0]==original && cards.Count==2 &&
+                menu.Items.OfType<MenuItem>().Any(m=>m.Header.ToString().Contains("上一张")),"reorder updates comparison target");
+            var keep=cards[1];
+            var cell=(Grid)((Border)original).Child;
+            var remove=cell.Children.OfType<Button>().Single(b=>b.ToolTip.ToString().Contains("从本次截图移除"));
+            var bar=(StackPanel)((DockPanel)body.Children[3]).Children[0];
+            var undo=bar.Children.OfType<Button>().Single(b=>b.ToolTip.ToString().Contains("撤销删除"));
+            var batch=bar.Children.OfType<Button>().Single(b=>b.ToolTip.ToString().Contains("移除选中"));
+            Check(remove.Visibility==Visibility.Visible && undo.Visibility==Visibility.Collapsed,"visible remove target on each card");
+            remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(cards.Count==1 && cards[0]==keep && undo.Visibility==Visibility.Visible,"remove only the chosen image without rebuilding its neighbor");
+            home.SelectAll();
+            Check(home.picked.Count==1 && home.picked[0]==second.Picture && batch.IsEnabled,"select all works on the final card");
+            home.RemoveRecent(null);
+            Check(cards.Count==0 && host.Child is Border && undo.Visibility==Visibility.Visible,"undo still accessible on empty shelf");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(cards.Count==1 && ((Border)cards[0]).Tag==second && undo.Visibility==Visibility.Visible,"restore last removal first");
+            home.UndoRemoval();
+            Check(cards.Count==2 && ((Border)cards[0]).Tag==first && ((Border)cards[1]).Tag==second &&
+                undo.Visibility==Visibility.Collapsed,"restore exact records and order");
+            home.ToggleSelection();
+            Check(!batch.IsEnabled && batch.Visibility==Visibility.Visible,"empty multiselection cannot remove");
+            home.SelectAll();
+            Check(batch.IsEnabled,"can remove multiple images at once");
+            batch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(cards.Count==0 && home.picked.Count==0,"delete selection exits batch mode");
+            home.UndoRemoval();
+            Check(cards.Count==2 && ((Border)cards[0]).Tag==first && ((Border)cards[1]).Tag==second,"undo entire batch in order");
+            home.RemoveRecent(first.Picture);
+            home.ExpireRemovals();
+            home.UndoRemoval();
+            Check(cards.Count==1 && ((Border)cards[0]).Tag==second && undo.Visibility==Visibility.Collapsed,"expiry releases undo");
+            home.RemoveRecent(second.Picture);
+            home.Remember(first);
+            home.UndoRemoval();
+            Check(cards.Count==1 && ((Border)cards[0]).Tag==first,"undo cannot overwrite newly pasted images");
+            home.RemoveRecent(first.Picture);
+            home.Forget();
+            home.UndoRemoval();
+            Check(cards.Count==0 && undo.Visibility==Visibility.Collapsed,"clear also purges undo");
+            home.Remember(second);
+            home.Remember(first);
+            original=cards[0];
+            home.SelectAll();
+            for(int i=0;i<12;i++) home.Remember(Single(Colors.Red,25+i,19));
+            home.FillHistoryMenu(menu,first);
+            Check(cards.Count==12 && !cards.Contains(original) && home.picked.Count==0 && menu.Items.Count==0,
+                "eviction removes selection, menu and old card");
+            home.Close();
+        }
+
+        static bool ToolbarTargets(Panel panel,Grid root,Rect room)
+        {
+            bool copy=false;
+            foreach(UIElement item in panel.Children)
+            {
+                if(item.Visibility!=Visibility.Visible || !item.IsEnabled) continue;
+                if(item is Panel) { copy|=ToolbarTargets((Panel)item,root,room); continue; }
+                var button=item as Button;
+                if(button==null) continue;
+                var box=button.TransformToAncestor(root).TransformBounds(new Rect(button.RenderSize));
+                var center=box.TopLeft+new Vector(box.Width/2,box.Height/2);
+                // Raw visual hit testing includes hidden badges. Match WPF input filtering offscreen.
+                DependencyObject node=null;
+                VisualTreeHelper.HitTest(root,child=>{
+                    var element=child as UIElement;
+                    return element!=null && (element.Visibility!=Visibility.Visible || !element.IsHitTestVisible)
+                        ?HitTestFilterBehavior.ContinueSkipSelfAndChildren:HitTestFilterBehavior.Continue;
+                },hit=>{ node=hit.VisualHit; return HitTestResultBehavior.Stop; },new PointHitTestParameters(center));
+                while(node!=null && node!=button) node=VisualTreeHelper.GetParent(node);
+                Check(node==button && room.Contains(box),"visible and unobstructed target "+button.ToolTip+" at "+room.Width+" "+box);
+                if(button.ToolTip.ToString().Contains("复制到剪贴板"))
+                {
+                    Check(box.Width>=90 && box.Height>=28,"usable copy button at "+room.Width+" "+box);
+                    copy=true;
+                }
+            }
+            return copy;
+        }
+
         static void TestInput()
         {
+            TestCards();
+            var smallIcon=(Image)Ui.Icon("copy",Ui.White,18);
+            var largeIcon=(Image)Ui.Icon("copy",Ui.White,30);
+            Check(smallIcon!=largeIcon && smallIcon.Width==18 && largeIcon.Width==30 &&
+                smallIcon.Source.IsFrozen && smallIcon.Source==largeIcon.Source &&
+                smallIcon.Source!=((Image)Ui.Icon("copy",Ui.Ink)).Source,"share only identical immutable artwork");
             int releases=0;
             var photo=Scenery.Landscape(false);
             TestEraser(photo);
@@ -274,6 +377,9 @@ namespace Shizhen
             Preview((FrameworkElement)main.Content,"gallery",932,648);
             Preview((FrameworkElement)main.Content,"gallery-small",760,555);
             Preview((FrameworkElement)main.Content,"gallery-short",780,472);
+            main.RemoveRecent(reference);
+            Preview((FrameworkElement)main.Content,"gallery-undo",932,648);
+            main.UndoRemoval();
             main.ToggleSelection();
             main.PickRecent(reference);
             Check(main.picked.Count==1 && !main.comparePicked.IsEnabled,"one item is not a comparison");
@@ -312,6 +418,9 @@ namespace Shizhen
             var rows=(StackPanel)dock.Child;
             Preview(grid,"overlay-medium",1000,600);
             Check(rows.Children.Count==2 && dock.DesiredSize.Width<=980,"single action row fits medium overlay");
+            Preview(grid,"overlay-wide",930,558);
+            Check(rows.Children.Count==2 && dock.DesiredSize.Width<=910 && dock.LayoutTransform.Value.M11>=.90,
+                "minor scaling keeps a single row with comfortable hit targets");
             Preview(grid,"overlay-compact",690,414);
             Check(rows.Children.Count==3 && dock.DesiredSize.Width>=600 && dock.DesiredSize.Width<=670,
                 "narrow overlay wraps actions without shrinking them to the previous layout width");
@@ -329,7 +438,7 @@ namespace Shizhen
             surface.Use(Tool.Box);
             editor.MoveToolbar(null);
             Check(new Point(Canvas.GetLeft(dock),Canvas.GetTop(dock))==normal,"reset returns to automatic docking");
-            foreach(int width in new[]{540,690,768,930,1000,1200})
+            foreach(int width in new[]{320,360,420,540,690,768,930,1000,1200})
             {
                 var room=new Rect(0,0,width,width*.65);
                 grid.Measure(room.Size); grid.Arrange(room); grid.UpdateLayout();
@@ -339,8 +448,10 @@ namespace Shizhen
                     grid.UpdateLayout();
                     var toolbar=new Rect(new Point(Canvas.GetLeft(dock),Canvas.GetTop(dock)),dock.DesiredSize);
                     Check(room.Contains(toolbar) && toolbar.Width>=width*.65,"toolbar remains usable after reflow: "+width+" "+tool);
+                    Check(ToolbarTargets(rows,grid,room),"copy accessible for "+tool+" at "+width);
                 }
             }
+            editor.Close();
         }
     }
 }

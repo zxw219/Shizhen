@@ -3,29 +3,38 @@
   <PropertyGroup>
     <Framework>$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319</Framework>
   </PropertyGroup>
+  <UsingTask TaskName="Microsoft.Build.Tasks.Windows.MarkupCompilePass1" AssemblyFile="$(Framework)\WPF\PresentationBuildTasks.dll" />
+  <UsingTask TaskName="Microsoft.Build.Tasks.Windows.ResourcesGenerator" AssemblyFile="$(Framework)\WPF\PresentationBuildTasks.dll" />
   <ItemGroup>
     <Source Include="src\*.cs" />
-    <Resource Include="src\Controls.xaml"><LogicalName>Shizhen.Controls.xaml</LogicalName></Resource>
+    <AppTheme Include="build\Shizhen.g.resources"><LogicalName>Shizhen.g.resources</LogicalName></AppTheme>
+    <TestTheme Include="build\Shizhen.g.resources"><LogicalName>Smoke.g.resources</LogicalName></TestTheme>
+    <Art Include="build\logo.png"><LogicalName>Shizhen.logo.png</LogicalName></Art>
+    <Art Include="build\landscape.png"><LogicalName>Shizhen.landscape.png</LogicalName></Art>
     <Test Include="tests\*.cs" />
     <Reference Include="$(Framework)\WPF\PresentationCore.dll;$(Framework)\WPF\PresentationFramework.dll;$(Framework)\WPF\WindowsBase.dll" />
     <Reference Include="$(Framework)\System.Xaml.dll;$(Framework)\System.Drawing.dll;$(Framework)\System.Windows.Forms.dll" />
+    <MarkupReference Include="$(Framework)\mscorlib.dll;$(Framework)\System.dll;$(Framework)\System.Core.dll;@(Reference)" />
   </ItemGroup>
 
   <Target Name="Build">
     <Error Condition="!Exists('$(Framework)\csc.exe')" Text="Use 64-bit Windows 10 or 11 with .NET Framework 4.8." />
     <MakeDir Directories="build" />
-    <Csc ToolPath="$(Framework)" Sources="@(Source);tools\Icon.cs" References="@(Reference)" Resources="@(Resource)"
+    <MarkupCompilePass1 Language="C#" LanguageSourceExtension=".cs" PageMarkup="src\Controls.xaml"
+         AssemblyName="Shizhen" OutputType="WinExe" OutputPath="build\" References="@(MarkupReference)" />
+    <ResourcesGenerator ResourceFiles="build\src\Controls.baml" OutputPath="build\" OutputResourcesFile="build\Shizhen.g.resources" />
+    <Csc ToolPath="$(Framework)" Sources="@(Source);tools\Icon.cs" References="@(Reference)"
          NoLogo="true" CodePage="65001" Platform="x64" Optimize="true" WarningLevel="4" TreatWarningsAsErrors="true"
          Win32Manifest="app.manifest" MainEntryPoint="Shizhen.IconFile" TargetType="exe" OutputAssembly="build\Icon.exe" />
-    <Exec Command="build\Icon.exe build\Shizhen.ico" />
-    <Csc ToolPath="$(Framework)" Sources="@(Source)" References="@(Reference)" Resources="@(Resource)"
+    <Exec Command="build\Icon.exe build\Shizhen.ico build\logo.png build\landscape.png" />
+    <Csc ToolPath="$(Framework)" Sources="@(Source)" References="@(Reference)" Resources="@(AppTheme);@(Art)"
          NoLogo="true" CodePage="65001" Platform="x64" Optimize="true" WarningLevel="4" TreatWarningsAsErrors="true"
          Win32Manifest="app.manifest" Win32Icon="build\Shizhen.ico" TargetType="winexe" OutputAssembly="build\Shizhen.exe" />
     <Message Importance="high" Text="Built build\Shizhen.exe" />
   </Target>
 
   <Target Name="BuildTests" DependsOnTargets="Build">
-    <Csc ToolPath="$(Framework)" Sources="@(Source);@(Test)" References="@(Reference)" Resources="@(Resource)"
+    <Csc ToolPath="$(Framework)" Sources="@(Source);@(Test)" References="@(Reference)" Resources="@(TestTheme);@(Art)"
          NoLogo="true" CodePage="65001" Platform="x64" Optimize="true" WarningLevel="4" TreatWarningsAsErrors="true"
          Win32Manifest="app.manifest" MainEntryPoint="Shizhen.Smoke" TargetType="exe" OutputAssembly="build\Smoke.exe" />
   </Target>

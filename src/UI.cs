@@ -5,7 +5,6 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
@@ -26,7 +25,7 @@ namespace Shizhen
 
         static readonly string[] Palette={ "#F14645", "#FFAD1B", "#20CB8C", "#2493FF", "#8758FA", "#FFFFFF", "#151729" };
 
-        public static void PaletteRow(Board board,StackPanel row,bool compact=false)
+        public static void PaletteRow(Board board,Panel row,bool compact=false)
         {
             var colors=Row();
             var sizes=Row(Rule());
@@ -56,9 +55,14 @@ namespace Shizhen
             }
             sizes.Children.Add(selected);
             row.Children.Add(colors); row.Children.Add(sizes);
+            Tool? lastMode=null;
+            Color lastColor=default(Color);
+            double lastWidth=0;
             Action refresh=()=>{
                 if(board.Busy) return;
                 Tool mode=board.StyledTool;
+                if(mode==lastMode && board.Color==lastColor && board.Weight==lastWidth) return;
+                lastMode=mode; lastColor=board.Color; lastWidth=board.Weight;
                 bool color=mode!=Tool.Mosaic && mode!=Tool.Cover && mode!=Tool.Eraser;
                 colors.IsEnabled=color; sizes.IsEnabled=board.HasWidth;
                 colors.Visibility=color || compact?Visibility.Visible:Visibility.Collapsed;
@@ -73,7 +77,8 @@ namespace Shizhen
                 }
                 selected.Text=board.HasWidth?SizeLabel(mode,board.Weight):"";
             };
-            board.Changed+=refresh;
+            // The palette may be created after the overlay. Update it before measuring the dock.
+            board.Changed=refresh+board.Changed;
             refresh();
         }
 
@@ -132,22 +137,28 @@ namespace Shizhen
             {"picker", "M4,20 L5,16 16,5 19,8 8,19 Z M13,5 L19,11 M16,6 L20,2 22,4 18,8"}
         };
 
-        static readonly Dictionary<string,Geometry> glyphs=new Dictionary<string,Geometry>();
+        static readonly Dictionary<Tuple<string,Brush>,DrawingImage> glyphs=new Dictionary<Tuple<string,Brush>,DrawingImage>();
 
         public static FrameworkElement Icon(string key, Brush color, double size = 19)
         {
-            Geometry geometry;
-            if(!glyphs.TryGetValue(key,out geometry))
+            // Share immutable artwork, never controls or per-window brushes.
+            bool shared=color==White || color==Ink || color==Accent || color==Quiet || color==Muted;
+            var id=shared?Tuple.Create(key,color):null;
+            DrawingImage icon;
+            if(!shared || !glyphs.TryGetValue(id,out icon))
             {
-                geometry=Geometry.Parse(Lines[key]); geometry.Freeze();
-                glyphs.Add(key,geometry);
+                var drawing=new DrawingGroup();
+                using(var dc=drawing.Open())
+                {
+                    dc.DrawRectangle(Brushes.Transparent,null,new Rect(0,0,24,24));
+                    dc.DrawGeometry(null,new Pen(color,1.85) {LineJoin=PenLineJoin.Round,
+                        StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round},Geometry.Parse(Lines[key]));
+                }
+                icon=new DrawingImage(drawing);
+                icon.Freeze();
+                if(shared) glyphs.Add(id,icon);
             }
-            var icon = new Path { Data = geometry, Stroke = color,
-                StrokeThickness = 1.85, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round };
-            var space = new Canvas { Width = 24, Height = 24 };
-            space.Children.Add(icon);
-            return new Viewbox { Child = space, Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+            return new Image { Source=icon,Width=size,Height=size,VerticalAlignment=VerticalAlignment.Center };
         }
 
         public static TextBlock Label(string text, double size, Brush color, bool bold = false)
@@ -176,26 +187,9 @@ namespace Shizhen
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 5, 0) };
         }
 
-        static readonly ControlTemplate template = (ControlTemplate)XamlReader.Parse(
-            @"<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
-                xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>
-              <Grid Background='Transparent'>
-                <Border Background='{TemplateBinding Background}' CornerRadius='7'/>
-                <Border x:Name='glow' CornerRadius='7'/>
-                <Border x:Name='ring' CornerRadius='7' BorderThickness='2'/>
-                <ContentPresenter Margin='{TemplateBinding Padding}' HorizontalAlignment='Center' VerticalAlignment='Center'/>
-              </Grid>
-              <ControlTemplate.Triggers>
-                <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='glow' Property='Background' Value='#288997DA'/></Trigger>
-                <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='ring' Property='BorderBrush' Value='#8680FF'/></Trigger>
-                <Trigger Property='IsPressed' Value='True'><Setter TargetName='glow' Property='Background' Value='#40645ADE'/></Trigger>
-                <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.34'/></Trigger>
-              </ControlTemplate.Triggers>
-              </ControlTemplate>");
-
         public static Button Button(string name, UIElement body, Action click, Brush background = null)
         {
-            var b = new Button { Content = body, Template = template, ToolTip = name, Cursor = Cursors.Hand,
+            var b = new Button { Content = body, Template = (ControlTemplate)Application.Current.Resources["ActionButton"], ToolTip = name, Cursor = Cursors.Hand,
                 Background = background ?? Brushes.Transparent, Padding = new Thickness(0), Margin = new Thickness(1) };
             AutomationProperties.SetName(b, name);
             ToolTipService.SetInitialShowDelay(b, 280);
@@ -207,14 +201,14 @@ namespace Shizhen
             Brush ink = null, Brush bg = null)
         {
             var color = ink ?? White;
-            var row = Row(Icon(icon, color));
+            FrameworkElement body=Icon(icon,color);
             if (text != "")
             {
                 var label = Label(text, 13, color, true);
                 label.Margin = new Thickness(6,0,0,0);
-                row.Children.Add(label);
+                body=Row(body,label);
             }
-            var b = Button(title, row, click, bg);
+            var b = Button(title, body, click, bg);
             b.Height = 36;
             if (text == "") b.Width = 36;
             else b.Padding = new Thickness(11,0,11,0);

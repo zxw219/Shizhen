@@ -14,7 +14,7 @@ namespace Shizhen
 {
     internal sealed partial class FrameGrabber
     {
-        partial void CheckTestSurface() { Smoke.GuardSample(bounds); }
+        static partial void CheckTestSurface(Rect bounds) { Smoke.GuardSample(bounds); }
     }
 
     static partial class Smoke
@@ -327,8 +327,9 @@ namespace Shizhen
             var home = new Home(true);
             var handle=new WindowInteropHelper(home).EnsureHandle();
             Check(handle!=IntPtr.Zero,"native host");
-            bool registered=Local.RegisterHotKey(handle,344,0x4006,0x70);
-            try { Check(!Local.RegisterHotKey(handle,345,0x4006,0x70),"hotkey clash"); }
+            var defaults=new Options();
+            bool registered=Local.RegisterHotKey(handle,344,defaults.Flags(0),defaults.Code(0));
+            try { Check(!Local.RegisterHotKey(handle,345,defaults.Flags(0),defaults.Code(0)),"hotkey clash"); }
             finally { if(registered) Local.UnregisterHotKey(handle,344); home.Close(); }
         }
     }

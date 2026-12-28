@@ -35,7 +35,7 @@ try {
     $dist = Join-Path $PSScriptRoot 'release'
     New-Item -ItemType Directory -Path (Join-Path $dist 'docs') -Force | Out-Null
     $common = @{'LICENSE'='LICENSE';'Guide.html'='Guide.html'}
-    foreach ($image in @('home','gallery','editor','compare','montage','settings','record-setup','recording','day','dusk','marked','changes',
+    foreach ($image in @('home','gallery','gallery-undo','selection','overlay','editor','compare','montage','settings','settings-conflict','record-setup','recording','day','dusk','marked','changes',
         'pin','spotlight','check-ready','check-mosaic','compare-areas','compare-detail','record-mixer','record-text','record-edit','record-protected',
         'record-fast','record-review','record-narrow','record-compact','gallery-select','scroll-example','scroll-preview','scroll-inspect','scroll-right','scroll-bar','order-join')) {
         $name = "docs\$image.png"
@@ -47,7 +47,9 @@ try {
     $common[$sample]=$sample
     $portable=$common.Clone()
     $portable['Shizhen.exe']='build\Shizhen.exe'
-    foreach ($entry in $portable.Keys) {
+    # If a previous version is still in use, leave its manual and assets intact.
+    Copy-Item -LiteralPath $portable['Shizhen.exe'] -Destination (Join-Path $dist 'Shizhen.exe') -Force
+    foreach ($entry in $common.Keys) {
         Copy-Item -LiteralPath $portable[$entry] -Destination (Join-Path $dist $entry) -Force
     }
     $code=$common.Clone()
