@@ -1,12 +1,16 @@
 # 拾帧 Shizhen
 
-一个面向 Windows 的本地截图与录屏工具。用不同快捷键区分**标注后复制**和**松手即复制**，还可以重截同一区域做滑动对比、导出差异图，或把半透明参考图贴回屏幕原位置。
+**简单，纯粹。**
 
-**0.6.2** · Windows x64 · C# / WPF · [MIT](LICENSE)
+Windows 免费开源截图软件与录屏工具。无广告、无捆绑、无需注册。截图和录屏在本地处理。
 
-[离线手册](Guide.html) · [响应速度和回归测试](docs/Testing.md) · [已发布版本](https://github.com/zxw219/Shizhen/releases)
+**[下载 Windows x64 便携版](https://github.com/zxw219/Shizhen/releases/download/v0.6.2/Shizhen-0.6.2-windows-x64.zip)**　·　[在线演示](https://zxw219.github.io/Shizhen/)　·　[发布说明](https://github.com/zxw219/Shizhen/releases/tag/v0.6.2)　·　[English](#english)
 
-![按 F1 框选后，工具栏靠右下对齐，最右端是复制按钮](docs/selection.png)
+![拾帧截图标注界面，选区下方有画笔、箭头、文字和回车复制按钮](docs/editor.png)
+
+按 **F1** 框选，画个箭头，按 **Enter** 复制。也可以在选区按 **G** 转为录屏，边讲边画。
+
+[快捷键](#主要用法) · [有声录屏](#录制带讲解的演示) · [运行环境](#运行环境) · [隐私与保存](#隐私与保存) · [源码构建](#从源码构建) · [MIT 许可](LICENSE)
 
 ## 启动
 
@@ -48,7 +52,7 @@
 
 查看[离屏计时和实测范围](docs/Testing.md)。实际体验还取决于显示器分辨率、系统抓屏与电脑负载。
 
-## 0.4.0 的常用改进
+## 保存、遮挡和恢复
 
 - 发图和留档一次完成。在编辑器或成图预览按 **Ctrl + Shift + S**，也可按住 Shift 点「保存」。先保存 PNG，再复制同一份图。取消保存会回到编辑，不会改动剪贴板。
 - 实色遮挡覆盖的像素不再参与相邻马赛克取样。重要内容仍建议直接画实色遮挡，用 F 放大核对。
@@ -104,7 +108,7 @@ Esc 取消录入，Delete 停用，点「默认按键」恢复五组。升级时
 
 主窗口按 Esc 先退出多选，普通状态下与「×」和 Alt + F4 一样收起到托盘。托盘暂不可用时保留任务栏入口，后台会继续重试。
 
-![截图标注界面，选区外有遮罩，工具栏与颜色行分开](docs/editor.png)
+![按 F1 框选后，工具栏优先在选区右下方显示](docs/selection.png)
 
 - 支持矩形、椭圆、箭头、直线、画笔、荧光笔、聚光、文字、步骤编号、马赛克与实色遮挡。E 拖过标注可一次擦除多笔，跳过实色遮挡和马赛克。点圆点选线宽，用中括号或 Ctrl 加滚轮微调。V 可跨工具选择标注，Ctrl + D 复制，Delete 删除，Ctrl + Z / Y 撤销和重做。
 - 支持放大取色、方向键按像素微调、1/3/5/10 秒延时。点按空格显隐工具栏，拖左端六个点移动，双击归位。文件编辑器可以缩放、按住空格拖动平移和重新裁剪。
@@ -178,6 +182,21 @@ Esc 取消录入，Delete 停用，点「默认按键」恢复五组。升级时
 | `src/FrameTimer.cs`、`AviFeed.cs`、`EncoderInfo.cs`、`Movie.cs`、`Playback.cs` | 采样节奏、音视频传输、编码检查、恢复、回放和裁剪 |
 | `src/UI.cs`、`Controls.xaml`、`Scenery.cs`、`tools/Icon.cs` | 自绘图标、控件外观、内置山景与 EXE 图标 |
 | `tests` | 合成图、交互、渲染、文件及系统集成测试 |
+
+## English
+
+**Simple. Focused.**
+
+Shizhen is a free, open-source screenshot tool and screen recorder for Windows 10/11 x64. The interface is in Simplified Chinese. No ads, bundled software or sign-in. Processing stays on your PC.
+
+[Download v0.6.2](https://github.com/zxw219/Shizhen/releases/download/v0.6.2/Shizhen-0.6.2-windows-x64.zip) · [Demo](https://zxw219.github.io/Shizhen/en.html) · [Checksums](https://github.com/zxw219/Shizhen/releases/tag/v0.6.2) · [MIT license](LICENSE)
+
+Extract the ZIP and run `Shizhen.exe`. The portable build is unsigned and requires .NET Framework 4.8.
+
+- **Capture.** Press **F1**, select an area and press **A** to draw an arrow. Press **Enter** to copy, then **Ctrl + V** to paste.
+- **Compare.** Press **Ctrl + Shift + F3** to recapture the same area. Drag the divider or press **D** to highlight changed pixels.
+- **Pin or scroll.** Press **Ctrl + T** in the editor to pin a screenshot on top. Use **Ctrl + Shift + F5** to capture a scrolling page or a wide table.
+- **Record.** Press **G** in a selection to record with live annotations. MP4 can mix system audio and a microphone. GIF is silent. Recording and trimming require [FFmpeg](https://ffmpeg.org/download.html) on your PATH.
 
 ## 许可
 
