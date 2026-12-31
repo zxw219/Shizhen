@@ -142,9 +142,45 @@ namespace Shizhen
                 ((Canvas)view.Children[1]).Children.Count==2,"quick mode still copies on release without building a toolbar");
         }
 
+        static void TestDesktopPixels()
+        {
+            const int w=640,h=360;
+            var image=FrameGrabber.Still(w,h,g=>{
+                g.Clear(System.Drawing.Color.White);
+                for(int x=0;x<w;x+=2) g.FillRectangle(System.Drawing.Brushes.Navy,x,0,1,170);
+                for(int y=170;y<h;y+=2) g.FillRectangle(System.Drawing.Brushes.OrangeRed,0,y,w,1);
+                g.FillRectangle(System.Drawing.Brushes.White,65,120,400,100);
+                g.DrawString("F1  |  x=103   1234567890   拾帧",System.Drawing.SystemFonts.DefaultFont,
+                    System.Drawing.Brushes.Black,85,150);
+            });
+            var expected=new byte[w*h*4];
+            image.CopyPixels(expected,w*4,0);
+            foreach(int dpi in new[]{96,110,120,144,192})
+            {
+                var board=new Board(image,true);
+                board.Current.Frame=Photos.Bounds(image);
+                var size=new Size(w*96.0/dpi,h*96.0/dpi);
+                board.Measure(size); board.Arrange(new Rect(size)); board.UpdateLayout();
+                var target=new RenderTargetBitmap(w,h,dpi,dpi,PixelFormats.Pbgra32);
+                target.Render(board);
+                var pixels=new byte[expected.Length];
+                target.CopyPixels(pixels,w*4,0);
+                // Ignore the outline and resize handles, check every other displayed RGB byte.
+                for(int y=12;y<h-12;y++)
+                for(int x=12;x<w-12;x++)
+                {
+                    int i=(y*w+x)*4;
+                    if(pixels[i]!=expected[i] || pixels[i+1]!=expected[i+1] || pixels[i+2]!=expected[i+2])
+                        throw new InvalidOperationException("desktop resampled at "+x+","+y+" @ "+dpi);
+                }
+                Check(board.Image==image && board.Ready,"original 1px detail preserved at "+dpi);
+            }
+        }
+
         static void TestSelectionLayer()
         {
             TestCaptureSurface();
+            TestDesktopPixels();
             TestCopyFlow();
             const int w=1200,h=720;
             byte[] data=new byte[4*w*h];

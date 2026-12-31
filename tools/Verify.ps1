@@ -1,10 +1,15 @@
 [CmdletBinding()]
-param([switch]$Video)
+param([switch]$Video,[switch]$Versioned)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $dist=Join-Path $root 'release'
+if ($Versioned) {
+    $manifest=[xml](Get-Content -LiteralPath (Join-Path $root 'app.manifest') -Raw)
+    $expected=[version]$manifest.assembly.assemblyIdentity.version
+    $dist=Join-Path $dist ("Shizhen-" + $expected.ToString(3))
+}
 $build=(Resolve-Path -LiteralPath (Join-Path $root 'build')).Path
 $temp=Join-Path $build ('verify-' + [Guid]::NewGuid().ToString('N'))
 $version=(Get-Item -LiteralPath (Join-Path $dist 'Shizhen.exe')).VersionInfo
@@ -67,6 +72,7 @@ try {
     }
     foreach ($file in Get-ChildItem -LiteralPath $code -Recurse -Force -File) {
         $name=$file.FullName.Substring($code.Length+1)
+        if ($file.Name -eq 'settings-v1.txt') { throw 'User preferences in source archive.' }
         Assert-ShizhenFile (Join-Path $root $name) $file.FullName
     }
     foreach ($dir in @('src','tests','tools')) {

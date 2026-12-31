@@ -66,7 +66,12 @@ namespace Shizhen
             image = pixels;
             this.desktop = desktop;
             area = extent;
-            if(desktop && pixels!=null) AddVisualChild(selection=new SelectionLayer());
+            if(desktop && pixels!=null)
+            {
+                // Desktop placement already maps one capture pixel to one display pixel.
+                RenderOptions.SetBitmapScalingMode(this,BitmapScalingMode.NearestNeighbor);
+                AddVisualChild(selection=new SelectionLayer());
+            }
             history = new History(new Page(desktop && pixels!=null ? Rect.Empty : area));
             Focusable = true;
             Cursor = desktop ? Cursors.Cross : Cursors.Arrow;

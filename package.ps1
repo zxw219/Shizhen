@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$Video,
+    [switch]$Versioned,
     [switch]$AudioConfig,
     [switch]$WindowsTest
 )
@@ -33,6 +34,7 @@ try {
     $ver = (Get-Item -LiteralPath 'build\Shizhen.exe').VersionInfo
     $base = "Shizhen-$($ver.FileMajorPart).$($ver.FileMinorPart).$($ver.FileBuildPart)"
     $dist = Join-Path $PSScriptRoot 'release'
+    if ($Versioned) { $dist=Join-Path $dist $base }
     New-Item -ItemType Directory -Path (Join-Path $dist 'docs') -Force | Out-Null
     $common = @{'LICENSE'='LICENSE';'Guide.html'='Guide.html'}
     foreach ($image in @('home','gallery','gallery-undo','selection','overlay','editor','compare','montage','settings','settings-conflict','record-setup','recording','day','dusk','marked','changes',

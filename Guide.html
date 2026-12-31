@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; media-src 'self' file:; style-src 'unsafe-inline'; script-src 'sha256-9QwcyvjdJNhJCvdQCpyRp1aRTgLLZu8a3gjriCEGjac='">
-<title>拾帧 0.6.0 · 截图与录屏使用手册</title>
+<title>拾帧 0.6.2 · 截图与录屏使用手册</title>
 <style>
 :root{color-scheme:light;--paper:#f6f7fb;--ink:#171b31;--sub:#555e76;--line:#dfe1ec;--brand:#5041de;--wash:#eeedff}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.84 'Microsoft YaHei UI','PingFang SC',sans-serif}
@@ -55,7 +55,7 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 </head>
 <body>
 <header id="top">
-<div class="name"><svg aria-hidden="true" width="37" height="37" viewBox="0 0 48 48"><rect width="48" height="48" fill="#5943ed" rx="13"/><path d="M22 12H14Q11 12 11 15V22M26 36H34Q37 36 37 33V26M11 28L17 34M37 20L31 14" stroke="#fff" stroke-width="3.5" stroke-linecap="round" fill="none"/><path d="M24 15Q25 23 33 24Q25 25 24 33Q23 25 15 24Q23 23 24 15Z" fill="#ffde7d"/></svg>拾帧</div><small>0.6.0　·　本地使用手册</small>
+<div class="name"><svg aria-hidden="true" width="37" height="37" viewBox="0 0 48 48"><rect width="48" height="48" fill="#5943ed" rx="13"/><path d="M22 12H14Q11 12 11 15V22M26 36H34Q37 36 37 33V26M11 28L17 34M37 20L31 14" stroke="#fff" stroke-width="3.5" stroke-linecap="round" fill="none"/><path d="M24 15Q25 23 33 24Q25 25 24 33Q23 25 15 24Q23 23 24 15Z" fill="#ffde7d"/></svg>拾帧</div><small>0.6.2　·　本地使用手册</small>
 <nav aria-label="目录"><a href="#start">快速开始</a><a href="#record">有声录屏</a><a href="#review">回放裁剪</a><a href="#demo">试试对比</a><a href="#edit">标注键位</a><a href="#scroll">长截图</a><a href="#tasks">常用操作</a><a href="#keys">改快捷键</a><a href="#privacy">隐私</a></nav>
 </header>
 <main>
@@ -67,9 +67,9 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 <a href="#record">看录屏示例　↓</a>　<a href="#demo">拖动对比　↓</a>
 </div><img src="docs/gallery.png" width="932" height="648" alt="拾帧主窗口，展示三张用内置样图生成的历史记录">
 </div>
-<p class="notice">若旧版本还在运行，请先保存需要的截图，再右击托盘图标，选「退出拾帧」。新版是未签名的本地构建，尚未验证资源管理器双击启动。早期版本曾被 SmartScreen 拦截，请保留系统保护。本手册可以离线阅读。</p>
+<p class="notice">重复打开会唤回正在运行的拾帧。升级前请先保存需要的截图。0.6.0 用主窗口的「×」退出，0.6.1 及以后在左上角菜单选「退出拾帧」。新版可把鼠标停在左上角状态按钮上查看版本。便携包未签名，早期版本曾被 SmartScreen 拦截，请保留系统保护。</p>
 <section id="start"><h2>选一个常用动作</h2>
-<p class="lead">前五组是首次使用的默认全局快捷键。打开拾帧后，主窗口和托盘菜单也能直接发起。</p>
+<p class="lead">拾帧在后台时，直接按 <kbd>F1</kbd> 框选，无需打开主窗口。以下前五组是默认全局快捷键。</p>
 <div class="cards">
 <div class="card"><kbd>F1</kbd><h3>截图并标注</h3><p>拖出矩形或单击高亮窗口。滚轮切换重叠的窗口。按 Enter 或点「复制」即可粘贴到其他应用。Ctrl + S 存 PNG，Ctrl + T 贴图。</p></div>
 <div class="card"><kbd>Ctrl + Shift + F2</kbd><h3>松手就复制</h3><p>框好后直接粘贴到聊天框或文档。需要确认构图、遮住隐私时，用第一组按键进入编辑器。</p></div>
@@ -79,8 +79,11 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 <div class="card"><kbd>主窗口 Ctrl + T</kbd><h3>贴出剪贴板图片</h3><p>让图片浮在手边。用滚轮缩放、Ctrl 加滚轮调透明度，按 F 看全图。想先编辑就用 Ctrl + V。</p></div>
 </div>
 <figure><img src="docs/selection.png" alt="框选后的工具栏紧贴选区右下边缘，最右侧是复制按钮"><figcaption>松手后可以继续调整边缘。工具栏优先放在选区下方靠右，空间不足时会换到上方、侧面或屏内。点画笔或文字再选颜色。复制后拾帧留在托盘，方便在原应用粘贴。</figcaption></figure>
-<p class="notice">如果显示「F1 已占用」，请在占用它的程序中释放 F1，再切回拾帧。也可点「重试按键」或直接点「截取屏幕」。<a href="#keys">查看改键方法</a></p>
-<p>旧版已启用的「截取屏幕」升级后改用 F1，停用状态、其他快捷键和隐私开关会保留。在主窗口按 Esc 或点「−」收进托盘，单击托盘图标唤回。标题栏「×」会退出程序。</p>
+<p class="notice">如果显示「F1 已占用」，请在占用它的程序中释放 F1。拾帧会在后台自动重试。也可点「重试按键」或直接点「截取屏幕」。<a href="#keys">查看改键方法</a></p>
+<h3>让拾帧留在后台</h3>
+<p>点「−」最小化到任务栏。点「×」或按 <kbd>Alt + F4</kbd> 收起到托盘。两种方式都会保留本次截图、贴图和全局快捷键。托盘暂时连不上时，拾帧会保留任务栏入口并重试。</p>
+<p>单击托盘图标，或再次打开拾帧，就能回到主窗口。要彻底退出，点主窗口左上角的「后台运行」菜单，或右击托盘图标，选「退出拾帧」。</p>
+<p>需要登录时静默启动，可给 Windows 启动文件夹中的拾帧快捷方式加上 <code>--tray</code> 参数，放在程序路径的结束引号之后，中间留一个空格。普通双击程序仍会打开主窗口。</p>
 </section>
 <section id="record"><h2>录下操作，也录下你的讲解</h2>
 <p class="lead">在主窗口或托盘选择「录屏 / GIF」，拖出录制区域。也可以先截图标注，再按 <kbd>G</kbd>。录制需要本机安装 FFmpeg 并加入 PATH。</p>
@@ -266,7 +269,7 @@ video{display:block;width:100%;border-radius:11px;background:#202335;margin:15px
 </tbody></table></div>
 </section>
 </main>
-<footer><a href="#top">回到顶部 ↑</a>拾帧 0.6.0　·　MIT 许可　·　本手册可离线阅读</footer>
+<footer><a href="#top">回到顶部 ↑</a>拾帧 0.6.2　·　MIT 许可　·　本手册可离线阅读</footer>
 <script>const slider=document.querySelector('#slider');function sync(){document.querySelector('.tour').style.setProperty('--cut',slider.value+'%');document.querySelector('#readout').textContent=slider.value+'%'}slider.addEventListener('input',sync);document.querySelector('#middle').addEventListener('click',()=>{slider.value='50';sync();slider.focus()});sync()</script>
 </body>
 </html>

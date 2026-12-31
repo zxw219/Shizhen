@@ -1,6 +1,6 @@
 # PixPin 能做什么，拾帧做到了哪一步
 
-此前整理时核对的 PixPin Windows 版本为 **3.7.4.8**。下表按使用场景整理 [PixPin 官方手册](https://pixpin.com/zh-hans/docs/getting-started/about-pixpin)、[功能页](https://pixpin.com/zh-hans/features/) 与 [版本记录](https://pixpin.com/zh-hans/changelog/summary/)。在线手册会随版本变化，也会提及测试版。文档里出现某项功能，不表示这台电脑已开通该权益。右栏对应独立项目拾帧 0.6.0。
+此前整理时核对的 PixPin Windows 版本为 **3.7.4.8**。下表按使用场景整理 [PixPin 官方手册](https://pixpin.com/zh-hans/docs/getting-started/about-pixpin)、[功能页](https://pixpin.com/zh-hans/features/) 与 [版本记录](https://pixpin.com/zh-hans/changelog/summary/)。在线手册会随版本变化，也会提及测试版。文档里出现某项功能，不表示这台电脑已开通该权益。右栏对应独立项目拾帧 0.6.2。
 
 ## 截图、贴图和输入
 

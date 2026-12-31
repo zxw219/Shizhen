@@ -523,7 +523,7 @@ namespace Shizhen
                 Preview((FrameworkElement)home.Content,"home-small",760,555);
                 home.Close();
                 if(Array.IndexOf(args,"--benchmark")>=0) Benchmark();
-                TestSettings(); TestAudio(); TestInk(); TestWindows(); TestInput(); TestSelectionLayer(); TestLongShots(); TestLayout(); TestHistory();
+                TestBackground(); TestSettings(); TestAudio(); TestInk(); TestWindows(); TestInput(); TestSelectionLayer(); TestLongShots(); TestLayout(); TestHistory();
                 TestRendering(); TestSealedMosaics(); TestUnsavedImages(); TestTextBounds(); TestVideo(); Review();
                 Console.WriteLine("PASS: {0} assertions. WPF review images in {1}",checks,Out);
                 GC.KeepAlive(app);

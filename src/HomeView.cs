@@ -16,6 +16,8 @@ namespace Shizhen
     {
         readonly Border historyHost = new Border();
         readonly TextBlock status = Ui.Label("", 12, Ui.Muted);
+        readonly TextBlock background=Ui.Label("后台运行  ▾",12,Ui.Paint("#007661"),true);
+        readonly Button backgroundButton;
         readonly TextBlock count = Ui.Label("仅在内存保留", 12, Ui.Muted);
         readonly TextBlock[] keys = new TextBlock[Options.Commands.Length];
         readonly TextBlock delay = Ui.Label("3 秒  ▾",13,Ui.Muted);
@@ -44,7 +46,7 @@ namespace Shizhen
 
         public Home(bool preview = false)
         {
-            Title = "拾帧";
+            Title = "拾帧 "+Program.Version;
             Icon = Artwork("logo");
             FontFamily = Ui.Face; Background = Ui.White;
             UseLayoutRounding = true; SnapsToDevicePixels = true;
@@ -83,12 +85,14 @@ namespace Shizhen
                 Separator(),
                 Ui.Command("key","快捷键和隐私设置  Ctrl + ,", Preferences,"快捷键",Ui.Ink),
                 Separator(),
-                Ui.Command("minus","收起到系统托盘",Hide, "", Ui.Muted),
-                Ui.Command("close","退出拾帧",Close,"",Ui.Ink));
+                Ui.Command("minus","最小化到任务栏，保留托盘和快捷键",Minimize,"",Ui.Muted),
+                Ui.Command("close","收起到托盘，继续在后台运行",ToTray,"",Ui.Ink));
             DockPanel.SetDock(controls, Dock.Right);
             top.Children.Add(controls);
+            backgroundButton=Ui.Button("后台状态与退出拾帧",background,BackgroundMenu);
+            backgroundButton.Padding=new Thickness(9,4,9,4);
             var brand = Ui.Row(new Image { Source=Icon, Width=32, Height=32, Margin = new Thickness(0,0,10,0) },
-                Ui.Label("拾帧",20,Ui.Ink,true), Separator(), Ui.Label("本地处理",13,Ui.Muted));
+                Ui.Label("拾帧",20,Ui.Ink,true), Separator(), backgroundButton);
             brand.Background = Brushes.Transparent;
             brand.MouseLeftButtonDown += (s,e) => {
                 if (e.ClickCount == 2) WindowState = WindowState == WindowState.Normal ? WindowState.Maximized : WindowState.Normal;
@@ -177,7 +181,8 @@ namespace Shizhen
             AddRow(5,new Border { Child = foot, BorderThickness = new Thickness(0,1,0,0), BorderBrush = Ui.Line });
             ResetFooter();
             RenderHistory();
-            if (!preview) Attach();
+            if(preview) SetBackgroundStatus(true,preferences.Label(0)+" 截图");
+            else Attach();
         }
 
         void AddRow(int row, FrameworkElement item)
@@ -396,6 +401,32 @@ namespace Shizhen
             }
             menu.Items.Add(new System.Windows.Controls.Separator());
             menu.Items.Add(Ui.Menu("移除这张记录",()=>RemoveRecent(photo),"Delete"));
+        }
+
+        void SetBackgroundStatus(bool ready,string key)
+        {
+            bool conflict=retryKeys.Visibility==Visibility.Visible;
+            bool normal=ready && !conflict;
+            string label=(!ready?"托盘重连中":conflict?"按键冲突":"后台运行")+"  ▾";
+            string tip="拾帧 "+Program.Version+" · 本地处理 · "+key+(ready?" · 关闭主窗口后继续运行":" · 托盘暂不可用，保留任务栏入口");
+            if(background.Text==label && tip.Equals(backgroundButton.ToolTip)) return;
+            background.Text=label;
+            background.Foreground=Ui.Paint(normal?"#007661":"#914907");
+            backgroundButton.Background=Ui.Paint(normal?"#E2F8F2":"#FFF1D9");
+            backgroundButton.ToolTip=tip;
+            System.Windows.Automation.AutomationProperties.SetName(backgroundButton,
+                background.Text+"，"+backgroundButton.ToolTip+"，点此查看或退出拾帧");
+        }
+
+        void BackgroundMenu()
+        {
+            var menu=new ContextMenu {PlacementTarget=backgroundButton,Placement=PlacementMode.Bottom};
+            menu.Items.Add(Ui.Menu("截取屏幕",()=>BeginCapture(Job.Edit,0,true),keys[0].Text));
+            menu.Items.Add(Ui.Menu("快捷键和隐私设置",Preferences));
+            menu.Items.Add(new System.Windows.Controls.Separator());
+            menu.Items.Add(Ui.Menu("收起并继续运行",ToTray,"Esc"));
+            menu.Items.Add(Ui.Menu("退出拾帧",ExitApp));
+            menu.IsOpen=true;
         }
 
         void ShowDelay()

@@ -100,9 +100,15 @@ namespace Shizhen
             return true;
         }
 
-        public static string PathName
+        internal static string SettingsFile(string profile,string appFolder)
         {
-            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Shizhen","settings-v1.txt"); }
+            const string name=@"Shizhen\settings-v1.txt";
+            // Older login sessions could resolve LocalApplicationData to an empty path.
+            // Only accept an existing fallback next to the executable, never the caller's working directory.
+            string portable=Path.Combine(appFolder,name);
+            if(!Path.IsPathRooted(profile)) return portable;
+            string normal=Path.Combine(profile,name);
+            return !File.Exists(normal) && File.Exists(portable) ? portable : normal;
         }
 
         public static Options Read(string path)

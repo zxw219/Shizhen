@@ -24,40 +24,54 @@ namespace Shizhen
         internal readonly List<BitmapSource> picked=new List<BitmapSource>();
         bool selecting;
         Hotkeys hotkeys;
+        Action<Job> captureByKey;
         OptionsWindow settings;
         BitmapSource baseline, closedPin;
         List<Rect> shields=new List<Rect>();
         Rect sameArea = Rect.Empty;
-        Forms.NotifyIcon tray;
+        TrayIcon tray;
+        Forms.ContextMenuStrip trayMenu;
         System.Drawing.Icon icon;
-        IntPtr handle;
+        int taskbarCreated, trayFailures;
+        readonly System.Windows.Threading.DispatcherTimer maintenance=new System.Windows.Threading.DispatcherTimer();
         bool closing, busy;
         CaptureStrip live;
         string lastMovie;
         int lastRate=30;
         System.Threading.CancellationTokenSource waiting;
         Options preferences=new Options();
+        string settingsFile;
         bool savedOptions;
         bool CanLaunch { get { return !closing && !busy && IsEnabled; } }
 
+        internal void Connect()
+        {
+            // A hidden top-level HWND receives both WM_HOTKEY and TaskbarCreated at login.
+            var handle=new WindowInteropHelper(this).EnsureHandle();
+            taskbarCreated=TrayIcon.RegisterWindowMessage("TaskbarCreated");
+            try
+            {
+                settingsFile=Options.SettingsFile(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
+                    Environment.SpecialFolderOption.DoNotVerify),AppDomain.CurrentDomain.BaseDirectory);
+                preferences=Options.Read(settingsFile);
+                savedOptions=File.Exists(settingsFile);
+            }
+            catch (Exception) { preferences.Private=true; Notice("设置读取失败，已暂时关闭历史并使用默认快捷键。"); }
+            hotkeys=new Hotkeys((id,flags,code)=>Local.RegisterHotKey(handle,id,flags,code),
+                id=>Local.UnregisterHotKey(handle,id));
+            try { icon=System.Drawing.Icon.ExtractAssociatedIcon(typeof(Home).Assembly.Location); }
+            catch(ArgumentException) { } // A non-local path may not support icon extraction.
+            tray=new TrayIcon(handle,(icon ?? System.Drawing.SystemIcons.Application).Handle);
+            HwndSource.FromHwnd(handle).AddHook(Hotkey);
+            maintenance.Tick+=(sender,args)=>Maintain();
+            RegisterShortcuts();
+            if(preferences.Private) RenderHistory();
+            maintenance.Start();
+        }
+
         void Attach()
         {
-            SourceInitialized += (s,e) => {
-                handle = new WindowInteropHelper(this).Handle;
-                HwndSource.FromHwnd(handle).AddHook(Hotkey);
-                try
-                {
-                    preferences=Options.Read(Options.PathName);
-                    savedOptions=File.Exists(Options.PathName);
-                }
-                catch (Exception) { preferences.Private=true; Notice("设置读取失败，已暂时关闭历史并使用默认快捷键。"); }
-                hotkeys=new Hotkeys((id,flags,code)=>Local.RegisterHotKey(handle,id,flags,code),
-                    id=>Local.UnregisterHotKey(handle,id));
-                RegisterShortcuts();
-                if(preferences.Private) RenderHistory();
-                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,
-                    new Action(()=>{ if(!closing) Tray(); }));
-            };
+            captureByKey=job=>BeginCapture(job,0,fromHotkey:true);
             Activated+=(s,e)=>{
                 if(CanLaunch && retryKeys.Visibility==Visibility.Visible) RegisterShortcuts();
             };
@@ -98,25 +112,82 @@ namespace Shizhen
                     }
                     e.Handled=true;
                 }
-                if(e.Key==Key.Escape) { if(selecting) ToggleSelection(); else Hide(); e.Handled=true; }
+                if(e.Key==Key.Escape) { if(selecting) ToggleSelection(); else ToTray(); e.Handled=true; }
             };
-            StateChanged += (s,e) => { if (WindowState==WindowState.Minimized) Hide(); };
+            // Minimizing must not wait synchronously for Explorer to answer.
+            StateChanged += (s,e) => {
+                if(WindowState==WindowState.Minimized && tray!=null && !tray.Present)
+                    Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(Maintain));
+            };
             Closing += (s,e) => {
-                if (closing) return;
-                if (busy && waiting == null)
-                {
-                    e.Cancel=true; Notice("请先完成或关闭当前编辑窗口。"); return;
-                }
-                if ((pins.Count>0 || recent.Count>0 || closedPin != null || baseline != null) &&
-                    MessageBox.Show(this,"退出后会清空本次截图和贴图。已保存的文件不受影响。\n要退出吗？", "退出拾帧",
-                        MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No) != MessageBoxResult.Yes)
-                { e.Cancel=true; return; }
-                closing=true; CancelDelay(); ExpireRemovals();
+                if(closing || Dispatcher.HasShutdownStarted) return;
+                e.Cancel=true;
+                // WPF cannot change visibility inside a pending Close (Alt+F4, taskbar).
+                Dispatcher.BeginInvoke(new Action(ToTray));
+            };
+            Closed += (s,e) => {
+                closing=true;
+                maintenance.Stop();
+                CancelDelay(); ExpireRemovals();
                 foreach (Pin p in pins.ToArray()) p.Close();
                 if(hotkeys!=null) hotkeys.Close();
-                if (tray!=null) { tray.Visible=false; tray.ContextMenuStrip.Dispose(); tray.Dispose(); }
+                if(tray!=null) tray.Remove();
+                if(trayMenu!=null) trayMenu.Dispose();
                 if (icon!=null) icon.Dispose();
             };
+        }
+
+        void ExitApp()
+        {
+            if(closing) return;
+            if(busy && waiting==null) { Notice("请先完成或关闭当前编辑窗口。"); return; }
+            if ((pins.Count>0 || recent.Count>0 || removed.Count>0 || closedPin != null || baseline != null) &&
+                MessageBox.Show(this,"退出后会清空本次截图和贴图。已保存的文件不受影响。\n要退出吗？", "退出拾帧",
+                    MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            closing=true;
+            Close();
+        }
+
+        void ToTray()
+        {
+            if(closing) return;
+            if(RefreshTray()) Hide();
+            else Minimize();
+        }
+
+        void Minimize() { WindowState=WindowState.Minimized; }
+
+        void Maintain()
+        {
+            if(closing) return;
+            if(CanLaunch && retryKeys.Visibility==Visibility.Visible) RegisterShortcuts();
+            else RefreshTray();
+            if(trayFailures>=3 && !IsVisible && CanLaunch)
+            {
+                ShowActivated=false;
+                Minimize();
+                Show();
+            }
+        }
+
+        bool RefreshTray()
+        {
+            if(closing || tray==null) return false;
+            string key=hotkeys.Bound(0)?preferences.Label(0)+" 截图":
+                preferences.Enabled(0)?preferences.Label(0)+" 已占用":"截图快捷键已关闭";
+            bool ready=tray.Ensure("拾帧 "+Program.Version+" · "+key+" · 单击打开");
+            trayFailures=ready?0:trayFailures+1;
+            maintenance.Interval=TimeSpan.FromSeconds(!ready ? (trayFailures<4?2:12) :
+                retryKeys.Visibility==Visibility.Visible ? 5 : 60);
+            SetBackgroundStatus(ready,key);
+            return ready;
+        }
+
+        internal string StartupStatus()
+        {
+            return String.Format("version={0} hidden={1} tray={2} located={3} key={4} modifiers={5} bound={6}",
+                Program.Version,!IsVisible,tray.Present,tray.Located(),preferences.Code(0),
+                preferences.Flags(0)&15,hotkeys.Bound(0));
         }
 
         public void Wake()
@@ -124,11 +195,12 @@ namespace Shizhen
             if (closing) return;
             if (waiting!=null) CancelDelay();
             if (busy) return;
+            ShowActivated=true;
             if (WindowState == WindowState.Minimized) WindowState=WindowState.Normal;
             Show(); Activate();
         }
 
-        void Tray()
+        Forms.ContextMenuStrip TrayMenu()
         {
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("打开拾帧",null,(s,e) => Wake());
@@ -145,22 +217,20 @@ namespace Shizhen
             menu.Items.Add("恢复贴图操作",null,(s,e) => ReleasePins());
             menu.Items.Add("找回刚关闭的贴图",null,(s,e) => RestorePin());
             menu.Items.Add(new Forms.ToolStripSeparator());
-            menu.Items.Add("退出拾帧",null,(s,e) => Close());
-            icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);
-            tray = new Forms.NotifyIcon { Text="拾帧 · 单击打开",ContextMenuStrip=menu,Icon=icon,Visible=true };
-            tray.MouseClick += (s,e) => { if (e.Button==Forms.MouseButtons.Left) Wake(); };
+            menu.Items.Add("退出拾帧",null,(s,e) => ExitApp());
+            return menu;
         }
 
         void Notice(string message)
         {
             status.Text = message;
-            if (!IsVisible && tray != null && !closing)
-                tray.ShowBalloonTip(1700,"拾帧",message,Forms.ToolTipIcon.Info);
+            if ((!IsVisible || WindowState==WindowState.Minimized) && tray != null && !closing)
+                tray.Balloon(message);
         }
 
         void ResetFooter()
         {
-            status.Text="退出后清空本次记录";
+            status.Text="关闭主窗口后仍可截图，退出拾帧才清空记录";
             UpdateClear();
             restore.Visibility = closedPin == null ? Visibility.Collapsed : Visibility.Visible;
             release.Visibility = pins.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -182,13 +252,36 @@ namespace Shizhen
                 keys[i].ToolTip=keys[i].Text;
                 if(blocked && conflict==null) conflict=preferences.Label(i);
             }
-            if(conflict!=null) Notice(conflict+" 被占用，释放后重试或点右上角改键。");
-            else if(retryKeys.Visibility==Visibility.Visible) Notice("快捷键已可用。");
+            bool retrying=retryKeys.Visibility==Visibility.Visible;
             retryKeys.Visibility=conflict==null?Visibility.Collapsed:Visibility.Visible;
+            RefreshTray();
+            if(conflict!=null && !retrying) Notice(conflict+" 被占用，正在自动重试，也可点右上角改键。");
+            else if(conflict==null && retrying) Notice("快捷键已可用。");
         }
 
         IntPtr Hotkey(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled)
         {
+            if(closing) return IntPtr.Zero;
+            if(msg==taskbarCreated && msg!=0)
+            {
+                tray.TaskbarCreated();
+                Dispatcher.BeginInvoke(new Action(Maintain));
+                return IntPtr.Zero;
+            }
+            if(msg==TrayIcon.Callback)
+            {
+                handled=true;
+                switch(TrayIcon.Decode(w.ToInt64(),l.ToInt64()))
+                {
+                    case TrayIcon.Click.Open: Wake(); break;
+                    case TrayIcon.Click.Menu:
+                        if(trayMenu==null) trayMenu=TrayMenu();
+                        TrayIcon.SetForegroundWindow(h);
+                        trayMenu.Show(Forms.Cursor.Position);
+                        break;
+                }
+                return IntPtr.Zero;
+            }
             if(msg!=0x312 || hotkeys==null) return IntPtr.Zero;
             int index=hotkeys.Command(w.ToInt32(),l.ToInt64());
             if(index<0) return IntPtr.Zero;
@@ -202,7 +295,7 @@ namespace Shizhen
                 Dispatcher.BeginInvoke(new Action(()=>{
                     if(live!=null) live.Finish();
                     else if(waiting!=null) CancelDelay();
-                    else if(CanLaunch) BeginCapture((Job)index,0,fromHotkey:true);
+                    else if(CanLaunch) captureByKey((Job)index);
                 }));
             return IntPtr.Zero;
         }
@@ -240,7 +333,7 @@ namespace Shizhen
         {
             if (!CanLaunch) return;
             busy = true;
-            bool startedHere = IsVisible && IsActive, prior = IsVisible;
+            bool prior = IsVisible && WindowState!=WindowState.Minimized, startedHere = prior && IsActive;
             bool opened=false;
             Pin[] visible = pins.Where(p => p.IsVisible).ToArray();
             try
@@ -732,8 +825,8 @@ namespace Shizhen
             {
                 settings=new OptionsWindow(preferences,savedOptions,hotkeys) { Owner=this };
                 settings.SaveSettings=(next,keep)=>{
-                    if(keep) next.Write(Options.PathName);
-                    else if(savedOptions) File.Delete(Options.PathName);
+                    if(keep) next.Write(settingsFile);
+                    else if(savedOptions) File.Delete(settingsFile);
                 };
                 if(settings.ShowDialog()!=true) return;
                 savedOptions=settings.Persist;
